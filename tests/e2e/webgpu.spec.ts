@@ -117,3 +117,29 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
 
   expect(errors).toEqual([]);
 });
+
+test('WebGPU backend: the three demos build and draw', async ({ page }) => {
+  test.setTimeout(5 * 60_000);
+  const errors: string[] = [];
+  await boot(page, errors, '?sample=first-light');
+  expect(await page.evaluate(() => (window as any).__x3dStudio.runtime.body.backendKind)).toBe('WebGPU');
+  // the three demos on WebGPU: their WGSL (sprites, skies, oriented splats, GPU snow, aurora) runs as written, and frames
+  // come without errors; pictures of them are checked on WebGL2 (demos.spec.ts), since this page may read pixels only once
+  for (const [id, over] of [['fusion', {}], ['giza', { detail: 0.05, dust: 0.2 }], ['holiday', { snow: 0.2, firs: 20, houses: 6 }]] as const) {
+    await page.evaluate(async ([i, o]) => {
+      const S = (window as any).__x3dStudio;
+      (window as any).__t = { fe0: S.runtime.body._frameErrors || 0 };
+      await S.openDemo(i, o);
+      (window as any).__t.f0 = S.runtime.body.stats.frames;
+    }, [id, over] as const);
+    await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames - (window as any).__t.f0), { message: id + ' draws frames on WebGPU', timeout: 150_000 }).toBeGreaterThan(2);
+    const d = await page.evaluate(() => {
+      const S = (window as any).__x3dStudio, b = S.runtime.body, st = S.demo.getState();
+      return { id: st.def?.id, error: st.error, fe: (b._frameErrors || 0) - (window as any).__t.fe0, layers: b.scene.meshes.filter((m: any) => m.metadata?.demo).length };
+    });
+    expect(d, id).toEqual({ id, error: '', fe: 0, layers: expect.any(Number) });
+    expect(d.layers, id).toBeGreaterThan(2);
+  }
+
+  expect(errors).toEqual([]);
+});

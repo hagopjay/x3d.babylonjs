@@ -31,6 +31,9 @@
 //     (and a NaN rotation from the decomposition); its last good placement is kept for that frame.
 // 18. Babylon's lazy sphericalPolynomial getter wrote through a texture disposed while its conversion ran (engine switch);
 //     the write now goes to the InternalTexture it started with.
+// 19. Background and TextureBackground spheres hid the far world: the core draws them 900 m across (the cube faces at
+//     500 m) around the camera, with depth writes, so anything past 900 m (a plateau of pyramids, a city, a terrain
+//     tile) vanished behind the sky. They are now scaled each frame to just inside the camera's far plane.
 
 (function (G) {
   const B = G.BABYLON;
@@ -617,7 +620,26 @@
     }
     // emissive glow
     if (cfg.glow) {
-      if (!this._glow) { this._glow = new B.GlowLayer('x3d-glow', sc, { mainTextureSamples: 2, blurKernelSize: 48 }); }
+      if (!this._glow) {
+        const g = this._glow = new B.GlowLayer('x3d-glow', sc, { mainTextureSamples: 2, blurKernelSize: 48 });
+        // An author ShaderMaterial (demo sprites, splats, skies, ComposedShader) is not something the glow layer can draw with
+        // its own effect: it binds no custom attributes, so an instanced quad cloud lands as N black occluders at the origin.
+        // Such meshes are left out, unless they ask (metadata.glowOwn) to glow with their own material.
+        const seen = new WeakSet();
+        const sort = () => {
+          for (const m of sc.meshes) {
+            if (seen.has(m) || !m.material) continue;
+            const author = m.material instanceof B.ShaderMaterial;
+            if (!author) { seen.add(m); continue; }
+            seen.add(m);
+            try { if (m.metadata && m.metadata.glowOwn) g.referenceMeshToUseItsOwnMaterial(m); else g.addExcludedMesh(m); } catch { /* gone */ }
+          }
+        };
+        sort();
+        let n = 0;
+        this._glowSort = sc.onBeforeRenderObservable.add(() => { if ((++n & 31) === 0 && g.isEnabled) sort(); });
+        g.onDisposeObservable.add(() => { sc.onBeforeRenderObservable.remove(this._glowSort); this._glowSort = null; });
+      }
       this._glow.intensity = cfg.glowIntensity ?? 0.6;
       this._glow.isEnabled = true;
     } else if (this._glow) this._glow.isEnabled = false;
@@ -848,5 +870,33 @@ void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
     };
     get.__x3d = true;
     Object.defineProperty(BT, 'sphericalPolynomial', { get, set: spd.set, enumerable: spd.enumerable, configurable: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 19. The sky at the far plane (see the header). BR.bg keeps the meshes per bound node in body._bg.
+  // ---------------------------------------------------------------------------
+  const SKY_R = 900, hooked = new WeakSet();
+  const fitSky = (body) => {
+    const sc = body.scene, st = body._bg;
+    if (!sc || !st || hooked.has(sc)) return;
+    hooked.add(sc);
+    let last = 0;
+    sc.onBeforeRenderObservable.add(() => {
+      const cam = sc.activeCamera, map = body._bg;
+      if (!cam || !map || !map.size) return;
+      const k = Math.max(1, (cam.maxZ > 0 ? cam.maxZ : 1e4) * 0.92 / SKY_R);
+      if (k === last && !map.__dirty) return;
+      last = k; map.__dirty = false;
+      for (const list of map.values()) for (const m of list) if (!m.isDisposed()) m.scaling.setAll(k);
+    });
+  };
+  if (BR.bg && BR.bg.make && !BR.bg.make.__x3d) {
+    const make = BR.bg.make;
+    BR.bg.make = function (body, n) {
+      const r = make.apply(this, arguments);
+      try { if (body && body._bg) { body._bg.__dirty = true; fitSky(body); } } catch { /* the sky stays as the core drew it */ }
+      return r;
+    };
+    BR.bg.make.__x3d = true;
   }
 })(typeof window !== 'undefined' ? window : globalThis);

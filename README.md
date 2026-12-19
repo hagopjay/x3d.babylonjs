@@ -21,6 +21,18 @@ npm run desktop        # the same studio as an Electron app (dist:linux / dist:w
 
 Link to a scene: `?url=https://…/scene.x3d`, `?sample=first-light`, `?zoo=Extrusion.x3d`. The server must allow CORS.
 
+Or a demo, with any control preset: `?demo=fusion`, `?demo=giza&sunEl=-10&torch=1`, `?demo=holiday&tilt=1&snow=0.9`.
+
+## Demos
+
+| | |
+|---|---|
+| ![Fusion Field Lab](docs/demo-fusion.jpg) | **Fusion Field Lab**: exact magnetic cages (tokamak, heliotron, stellarator) traced as field lines, with ion comets, plasma dust and a glow floor. |
+| ![Khufu, stone by stone](docs/demo-giza.jpg) | **Khufu, stone by stone**: the Great Pyramid as up to 970,654 oriented, GPU-lit stone surfels on a relightable X3D Giza plateau. Move the sun, build it course by course, re-tint the stone, or turn the lights out and explore by torchlight. |
+| ![Winter Village](docs/demo-village.jpg) | **Winter Village**: a procedural holiday market square with GPU snowfall, an aurora, glowing string lights, smoke and shooting stars. Try the *Snow globe* preset (depth of field). |
+
+Each demo is a real X3D 4.1 scene (Save exports it) plus Babylon layers written once in WGSL, so they draw the same on WebGPU and WebGL2. Code: `src/demos/`.
+
 ## Why Babylon
 
 | | what you get here |
@@ -73,11 +85,11 @@ Scene scripts are off for files you open until you press **Run scripts**; entity
 ## Tests
 
 ```bash
-npm test                                   # vitest: formats, limits, ClassicVRML, X3D JSON, bundles, WGSL to GLSL (33)
+npm test                                   # vitest: formats, limits, ClassicVRML, X3D JSON, bundles, WGSL to GLSL, demo shaders (34)
 CHROME_PATH=/usr/bin/google-chrome npm run test:e2e   # Playwright on SwiftShader: WebGL2, plus WebGPU through a canvas stub
 ```
 
-The e2e suite covers every sample, every input format, broken files, script trust, every export and a GLB round trip, context loss, a scene that throws every frame, Inspector / profiler / backend switch, shadow caching, AO/glow/DOF toggling, X3D conformance (bind stacks, headlight, concave faces, DEF/USE, memory across reloads) and **all 203 Node Zoo scenes** (no page errors, no failed loads, no frame errors, at least one frame each).
+The e2e suite covers every sample, every input format, broken files, script trust, every export and a GLB round trip, context loss, a scene that throws every frame, Inspector / profiler / backend switch, shadow caching, AO/glow/DOF toggling, the three demos on both backends (controls, leaving a demo, its look), X3D conformance (bind stacks, headlight, concave faces, DEF/USE, memory across reloads) and **all 203 Node Zoo scenes** (no page errors, no failed loads, no frame errors, at least one frame each).
 
 ## Layout
 
@@ -90,6 +102,7 @@ The e2e suite covers every sample, every input format, broken files, script trus
 | `src/bridge/runtime.ts` | the React-free runtime: load any input, trust, lifecycle, backend switch, export, telemetry |
 | `src/bridge/vendor.ts` | lazy Babylon add-ons (loaders, serializers, Inspector); blob URLs in the single file |
 | `src/bridge/formats.ts`, `assets.ts`, `zoo.ts` | sniffing, limits, X3D JSON, ClassicVRML, model import, bundles, the zoo |
+| `src/demos/` | the demos: X3D builders, live Babylon layers, shared helpers (`fx.ts`: instanced sprites, far-plane sky, WGSL materials) |
 | `src/components/` | the studio UI |
 | `src/embed/` | the `<x3d-babylon>` element |
 | `public/zoo/` | built by `tools/build-zoo.mjs` from x3d.loom |

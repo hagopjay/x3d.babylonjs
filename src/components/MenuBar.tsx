@@ -40,6 +40,9 @@ import type {
 interface MenuBarProps {
   samples: SampleScene[];
   activeSampleId: string;
+  demos?: Array<{ id: string; title: string; glyph: string; tagline: string }>;
+  activeDemoId?: string;
+  onOpenDemo?: (id: string) => void;
   showLeft: boolean;
   showRight: boolean;
   showDock: boolean;
@@ -84,11 +87,14 @@ export type StudioAction =
   | 'shot-1' | 'shot-2' | 'shot-4' | 'record-turntable' | 'record-toggle'
   | 'tour-toggle' | 'xr-vr' | 'xr-ar' | 'copy-link' | 'inspector' | 'profiler';
 
-type MenuKey = 'file' | 'view' | 'nav' | 'babylon' | 'capture' | null;
+type MenuKey = 'file' | 'view' | 'nav' | 'babylon' | 'capture' | 'demos' | null;
 
 export const MenuBar: React.FC<MenuBarProps> = ({
   samples,
   activeSampleId,
+  demos = [],
+  activeDemoId = '',
+  onOpenDemo,
   showLeft,
   showRight,
   showDock,
@@ -395,6 +401,28 @@ export const MenuBar: React.FC<MenuBarProps> = ({
                 <button key={gm} className="menu-item" onClick={() => { onUpdateAcc({ gizmoMode: gm }); setOpenMenu(null); }}>
                   <span className="left" style={{ textTransform: 'capitalize' }}>{gm === 'none' ? 'Off' : gm + ' Gizmo'}</span>
                   <span className="shortcut">{acc.gizmoMode === gm ? '●' : ''}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* DEMOS MENU */}
+        <div className="menu-trigger">
+          <button
+            className={`menu-btn ${openMenu === 'demos' ? 'active' : ''}`}
+            onClick={() => setOpenMenu(openMenu === 'demos' ? null : 'demos')}
+            onMouseEnter={() => openMenu && setOpenMenu('demos')}
+          >
+            Demos
+          </button>
+          {openMenu === 'demos' && (
+            <div className="menu-dropdown" style={{ minWidth: 320 }}>
+              <div className="menu-section-title">Interactive demos</div>
+              {demos.map((d) => (
+                <button key={d.id} className="menu-item" onClick={() => { setOpenMenu(null); onOpenDemo?.(d.id); }}>
+                  <span className="left"><b style={{ width: 18, display: 'inline-block' }}>{d.glyph}</b> {d.title} <small style={{ opacity: 0.55, marginLeft: 6 }}>{d.tagline}</small></span>
+                  <span className="shortcut">{activeDemoId === d.id ? '●' : ''}</span>
                 </button>
               ))}
             </div>

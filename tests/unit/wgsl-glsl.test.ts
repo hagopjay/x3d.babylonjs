@@ -75,3 +75,24 @@ it('what it does not know it refuses (the caller then draws flat)', () => {
   expect(() => tr(FRAG('  let p = &x;'))).toThrow(/pointer/);
   expect(() => tr(FRAG('', 'var<private> q: f32;'))).toThrow(/address space/);
 });
+
+it('every demo shader translates (the demos write WGSL once; WebGL2 draws the translation)', () => {
+  const dir = path.resolve('src/demos');
+  let n = 0;
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    // a sky body gets its uniforms and its direction varying from fx.ts makeSkyDome, as at run time
+    const skyU = /const SKY_UNIFORMS[^=]*=\s*(\[[^;]*\]);/.exec(src);
+    const skyHead = skyU ? (JSON.parse(skyU[1].replace(/'/g, '"')) as string[][]).map(([k, t]) => `uniform ${k}: ${t};`).join('\n') + '\nvarying vD: vec3f;\n' : '';
+    for (const m of src.matchAll(/const (\w+) = `([\s\S]*?)`;/g)) {
+      const [, name, body] = m;
+      if (!/@(vertex|fragment)/.test(body) || body.includes('${')) continue;
+      const stage = body.includes('@vertex') ? 'vertex' : 'fragment';
+      const g = tr((name === 'SKY_FS' ? skyHead : '') + body, stage);
+      expect(g, `${f} ${name}`).toMatch(/void main\(void\) \{/);
+      expect(g, `${f} ${name}`).not.toMatch(/\buniforms\.|fragmentInputs|vertexInputs|\bvec[234]f\b|\blet\b/);
+      n++;
+    }
+  }
+  expect(n).toBeGreaterThanOrEqual(9);
+});

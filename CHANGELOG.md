@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 (19 Dec 2026)
+
+### Added
+- **Demos menu** with three interactive demos ported from x3d.threejs, each an X3D scene plus live Babylon layers, with a control panel, presets and `?demo=<id>&<control>=<value>` links:
+  - **Fusion Field Lab**: exact magnetic cages (tokamak, heliotron, stellarator) with ion comets and a glow floor; comets get a GlowLayer halo.
+  - **Khufu, stone by stone**: the Great Pyramid as up to 970,654 stone splats, now **oriented, GPU-lit surfels** (elliptical quads in the plane of each face, stretched along the course, drawn opaque with a discard: no sorting, no holes at grazing angles, the same on WebGPU and WebGL2), on a relightable Giza plateau with a far-plane sky, a torch that lights both the splats and the X3D buildings, and a build-it-course-by-course mode.
+  - **Winter Village** (the winter market): GPU snowfall (26,000 instanced flakes, CPU only sets uniforms), an aurora curtain on the far plane, metallic ornaments as thin instances, string lights with GlowLayer halos, chimney smoke, shooting stars; fog and lights driven through X3D Fog and light fields. New **Miniature** (depth of field) toggle and **Snow globe** preset.
+- Every demo shader is written once in WGSL; WebGL2 draws the translation (`tests/unit/wgsl-glsl.test.ts` translates all of them).
+- `window.__x3dStudio.openDemo(id, params)`, `.leaveDemo()` and `.demo` for automation.
+
+### Fixed
+- **A Background or TextureBackground hid everything past 900 m.** The core draws the sky sphere 900 m across with depth writes; it is now scaled each frame to just inside the far plane (hardening §19). Seen on Giza: Khafre, Menkaure and the dunes were missing.
+- The GlowLayer drew author ShaderMaterials (instanced sprites, skies, ComposedShader) with its own effect, so an instanced cloud landed as black occluders at the origin; such meshes are now left out unless they ask to glow with their own material (`metadata.glowOwn`).
+
 ## 1.2.0 (19 Dec 2026)
 
 ### Added

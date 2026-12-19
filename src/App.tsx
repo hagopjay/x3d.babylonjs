@@ -26,6 +26,9 @@ import { ViewpointDock } from './components/ViewpointDock';
 import { StatusPill } from './components/StatusPill';
 import { SourceEditorModal } from './components/SourceEditorModal';
 import { PreferencesModal } from './components/PreferencesModal';
+import { DemoController } from './demos/controller';
+import { DEMOS, demoById } from './demos/registry';
+import { DemoPanel } from './components/DemoPanel';
 import { ErrorBoundary, NotesModal, ScriptBanner, ShortcutsModal, UrlDialog, ZooModal, type ZooEntry } from './components/Dialogs';
 
 const PREFS_KEY = 'x3d_babylon_studio_prefs_v2';
@@ -83,6 +86,10 @@ export const App: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const runtimeRef = useRef<X3DBabylonStudioRuntime | null>(null);
+  const demoRef = useRef<DemoController | null>(null);
+  const savedAccRef = useRef<BabylonAccoutrements | null>(null);
+  const [demoId, setDemoId] = useState('');
+  const [demoPanel, setDemoPanel] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [profiling, setProfiling] = useState(false);
 
@@ -157,7 +164,20 @@ export const App: React.FC = () => {
     notify(`${what}: ${e?.message || String(e)}`, true, e?.hint);
   }, [notify]);
 
+  /** a demo borrows the render look; leaving it gives the user's own look back */
+  const leaveDemo = useCallback(() => {
+    if (!demoRef.current?.getState().def) return;
+    demoRef.current.close();
+    setDemoId('');
+    const saved = savedAccRef.current;
+    savedAccRef.current = null;
+    if (saved) { setAcc(saved); runtimeRef.current?.applyAccoutrements(saved); }
+    runtimeRef.current?.setAutoOrbit(false);
+    setAutoOrbitState(false);
+  }, []);
+
   const openSource = useCallback(async (src: SourceDescriptor, label?: string) => {
+    leaveDemo();
     const rt = runtimeRef.current;
     if (!rt) return;
     setBusy(label || `Opening ${src.name}…`);
@@ -171,7 +191,7 @@ export const App: React.FC = () => {
     } finally {
       setBusy('');
     }
-  }, [applyLoad, notify, reportError]);
+  }, [applyLoad, notify, reportError, leaveDemo]);
 
   // Desktop app (Electron): files opened from the OS (double-click, File > Open, drop on the dock) arrive through the preload bridge.
   useEffect(() => {
@@ -213,6 +233,7 @@ export const App: React.FC = () => {
   const openFiles = useCallback(async (files: Array<{ file: File; path?: string }>) => {
     const rt = runtimeRef.current;
     if (!rt || !files.length) return;
+    leaveDemo();
     setBusy(files.length === 1 ? `Opening ${files[0].file.name}…` : `Opening ${files.length} files…`);
     try {
       const res = await rt.openFiles(files);
@@ -224,7 +245,38 @@ export const App: React.FC = () => {
     } finally {
       setBusy('');
     }
-  }, [applyLoad, notify, reportError]);
+  }, [applyLoad, notify, reportError, leaveDemo]);
+
+  // A demo is an X3D scene the demo builds, plus live Babylon layers (sprites, skies, splats) driven every frame. The demo
+  // look replaces the user's look while it runs (not saved); leaving the demo restores the user's look.
+  const openDemo = useCallback(async (id: string, over: Record<string, any> = {}) => {
+    const def = demoById(id);
+    const rt = runtimeRef.current;
+    if (!def || !rt) return;
+    if (!demoRef.current) {
+      demoRef.current = new DemoController(
+        () => runtimeRef.current,
+        (patch) => setAcc((prev) => { const next = { ...prev, ...patch }; runtimeRef.current?.applyAccoutrements(next); return next; }),
+        (m) => notify(m),
+        (res) => applyLoad(res, ''),
+      );
+    }
+    if (!savedAccRef.current) savedAccRef.current = acc;
+    if (window.innerWidth < 1400) { setShowLeft(false); setShowRight(false); }
+    setBusy(`Building ${def.title}…`);
+    try {
+      setLaunchSource(`demo=${id}`);
+      await demoRef.current.open(def, over);
+      const st = demoRef.current.getState();
+      if (st.error) throw new Error(st.error);
+      setActiveSampleId('');
+      setSceneTitle(def.title);
+      document.title = `${def.title} · x3d.babylonjs`;
+      setDemoId(id); setDemoPanel(true);
+      setViewpoints(rt.getViewpoints()); setTelemetry(rt.getTelemetry());
+    } catch (err) { reportError(`Could not build ${def.title}`, err); }
+    finally { setBusy(''); }
+  }, [acc, applyLoad, notify, reportError]);
 
   // ------------------------------------------------------------------ engine start
   useEffect(() => {
@@ -248,7 +300,19 @@ export const App: React.FC = () => {
         runtimeRef.current = rt;
         rt.xrSupport().then((s) => alive && setXr(s)).catch(() => {});
         const lp = readLaunchParams();
-        if (lp.url) await openUrl(lp.url);
+        if (lp.demo && demoById(lp.demo)) {
+          // ?demo=giza&sunEl=-4&torch=1: any control can be preset from the URL
+          const d = demoById(lp.demo)!, over: Record<string, any> = {};
+          for (const c of d.controls) {
+            const raw = lp.all.get(c.id); if (raw == null) continue;
+            if (c.type === 'range') { const v = +raw; if (Number.isFinite(v)) over[c.id] = Math.min(c.max ?? v, Math.max(c.min ?? v, v)); }
+            else if (c.type === 'toggle') over[c.id] = raw !== '0' && raw !== 'false';
+            else if (c.type === 'select') { if (c.options?.some((o) => o.value === raw)) over[c.id] = raw; }
+            else over[c.id] = raw;
+          }
+          await openDemo(lp.demo, over);
+        }
+        else if (lp.url) await openUrl(lp.url);
         else if (lp.zoo) await openZoo({ file: lp.zoo.replace(/[^\w.-]/g, ''), title: lp.zoo.replace(/\.x3d$/, '') } as ZooEntry);
         else {
           const first = await (window as any).x3dDesktop?.ready?.();   // desktop app: the file it was started with
@@ -297,6 +361,8 @@ export const App: React.FC = () => {
     setBusy('Restarting the renderer…');
     try {
       await rt.reinitEngine(nextPrefs, acc);
+      // a running demo rebuilds its live layers on the new engine
+      if (demoRef.current?.getState().def) await demoRef.current.rebuild();
       setViewpoints(rt.getViewpoints());
       setTelemetry(rt.getTelemetry());
       rt.xrSupport().then(setXr).catch(() => {});
@@ -453,9 +519,12 @@ export const App: React.FC = () => {
       action: (a: StudioAction) => runAction(a),
       open: (url: string) => openUrl(url),
       switchBackend: (m: EngineMode) => handleSwitchEngineMode(m),
+      openDemo: (id: string, over?: Record<string, any>) => openDemo(id, over),
+      leaveDemo: () => leaveDemo(),
+      get demo() { return demoRef.current; },
       get runtime() { return runtimeRef.current; },
     };
-  }, [runAction, openUrl, handleSwitchEngineMode]);
+  }, [runAction, openUrl, handleSwitchEngineMode, openDemo, leaveDemo]);
 
   // ------------------------------------------------------------------ keyboard
   useEffect(() => {
@@ -555,6 +624,9 @@ export const App: React.FC = () => {
         <MenuBar
           samples={SAMPLE_SCENES}
           activeSampleId={activeSampleId}
+          demos={DEMOS.map((d) => ({ id: d.id, title: d.title, glyph: d.glyph, tagline: d.tagline }))}
+          activeDemoId={demoId}
+          onOpenDemo={(id) => void openDemo(id)}
           showLeft={showLeft} showRight={showRight} showDock={showDock} showStatus={showStatus}
           navMode={navMode} autoOrbit={autoOrbit} isOrtho={telemetry.isOrtho} acc={acc}
           backend={telemetry.backend} fps={telemetry.fps}
@@ -666,6 +738,15 @@ export const App: React.FC = () => {
           )}
 
           {showStatus && <StatusPill t={telemetry} />}
+
+          {demoId && demoRef.current && demoPanel && (
+            <ErrorBoundary label="The demo panel">
+              <DemoPanel ctl={demoRef.current} getHost={() => demoRef.current!.getHost()} onClose={() => setDemoPanel(false)} />
+            </ErrorBoundary>
+          )}
+          {demoId && !demoPanel && (
+            <button className="demo-reopen" onClick={() => setDemoPanel(true)}>⚙ Demo controls</button>
+          )}
 
           {dragOver && (
             <div className="drop-overlay">
