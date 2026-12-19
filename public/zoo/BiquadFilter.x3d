@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head><component name="Sound" level="2"/><meta name="title" content="BiquadFilter.x3d"/><meta name="description" content="Bridge fixture for BiquadFilter: the Web Audio filter, its parameters and the pass-through when disabled"/></head>
+  <Scene>
+    <BiquadFilter DEF="N">
+      <BufferAudioSource DEF="S"/>
+    </BiquadFilter>
+    <BiquadFilter DEF="SB" type="LOWPASS" frequency="350" qualityFactor="1">
+      <OscillatorSource DEF="SO" frequency="350"><PeriodicWave type="SINE"/></OscillatorSource>
+    </BiquadFilter>
+  </Scene>
+</X3D>

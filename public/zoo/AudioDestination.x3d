@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head><component name="Sound" level="2"/><meta name="title" content="AudioDestination.x3d"/><meta name="description" content="Bridge fixture for AudioDestination: input stage of the audio graph, isActive follows enabled"/></head>
+  <Scene>
+    <AudioDestination DEF="N">
+      <BufferAudioSource DEF="S"/>
+    </AudioDestination>
+    <AudioDestination DEF="SD" gain="0.5">
+      <OscillatorSource DEF="SO" frequency="1000"><PeriodicWave type="SINE"/></OscillatorSource>
+    </AudioDestination>
+  </Scene>
+</X3D>

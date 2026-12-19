@@ -50,6 +50,18 @@ export interface BabylonAccoutrements {
   clayMode: boolean;
   boundingBoxes: boolean;
   gizmoMode: GizmoMode;
+  /** Screen-space ambient occlusion (Babylon SSAO2RenderingPipeline). */
+  ao: boolean;
+  aoIntensity: number;
+  /** Glow outline of the selected node (Babylon HighlightLayer). */
+  outline: boolean;
+  /** Depth of field (DefaultRenderingPipeline); focus 0 = follow the orbit centre. */
+  dof: boolean;
+  dofAperture: number;
+  dofFocus: number;
+  /** Emissive glow (Babylon GlowLayer): emissiveColor and emissive textures bloom without a threshold. */
+  glow: boolean;
+  glowIntensity: number;
 }
 
 export interface X3DNodeRecord {
@@ -73,7 +85,7 @@ export interface X3DRouteRecord {
 export interface X3DWorld {
   children: X3DNodeRecord[];
   nodes: X3DNodeRecord[];
-  defs: Record<string, X3DNodeRecord>;
+  defs: Map<string, X3DNodeRecord>;
   routes: X3DRouteRecord[];
   warnings: string[];
 }
@@ -102,6 +114,41 @@ export interface SceneTelemetry {
   catalogueNodes: number;
   bridgedSpecs: number;
   warnings: string[];
+  frameErrors: number;
+  /** Babylon's own instrumentation, when the profiler is on (Babylon menu > Profiler). */
+  profile?: BabylonProfile;
+  recording: boolean;
+  touring: boolean;
+  dirty: boolean;
+}
+
+export interface BabylonProfile {
+  on: boolean;
+  drawCalls: number;
+  activeMeshes: number;
+  totalVertices: number;
+  frameMs: number;
+  renderMs: number;
+  evalMs: number;
+  interFrameMs: number;
+  gpuMs: number;
+  textures: number;
+  materials: number;
+  fps: number;
+}
+
+export interface FidelityDiagnostic {
+  code: string;
+  type: string;
+  message: string;
+  [k: string]: unknown;
+}
+
+export interface FidelityReport {
+  summary: string;
+  diagnostics: FidelityDiagnostic[];
+  types?: Array<{ type: string; count: number; status?: string }>;
+  parserWarnings?: string[];
 }
 
 export interface SampleScene {
@@ -155,4 +202,12 @@ export const DEFAULT_ACCOUTREMENTS: BabylonAccoutrements = {
   clayMode: false,
   boundingBoxes: false,
   gizmoMode: 'none',
+  ao: false,
+  aoIntensity: 1,
+  outline: true,
+  dof: false,
+  dofAperture: 2,
+  dofFocus: 0,
+  glow: false,
+  glowIntensity: 0.6,
 };

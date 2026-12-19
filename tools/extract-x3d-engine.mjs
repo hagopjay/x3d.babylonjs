@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const LOOM = '/var/tmp/clones/x3d.loom';
+const LOOM = path.resolve(process.env.X3D_LOOM || process.argv[2] || path.join(import.meta.dirname, '..', '..', 'x3d.loom'));
 const OUT = path.resolve(import.meta.dirname, '..', 'src', 'engine');
 fs.mkdirSync(OUT, { recursive: true });
 

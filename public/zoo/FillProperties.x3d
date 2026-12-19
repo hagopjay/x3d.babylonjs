@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head><component name="Shape" level="3"/><meta name="title" content="FillProperties.x3d"/><meta name="description" content="Bridge fixture for FillProperties"/></head>
+  <Scene>
+    <Viewpoint position="0 0 10"/>
+    <Group>
+      <Transform translation="-3 0 0"><Shape DEF="S1"><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties DEF="F1" filled="false" hatched="false"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <Transform translation="0 0 0"><Shape DEF="S2"><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties DEF="F2" filled="true" hatched="true" hatchStyle="6" hatchColor="1 1 0"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <Transform translation="3 0 0"><Shape DEF="S3"><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties DEF="F3" filled="true" hatched="false"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <Transform translation="-3 -2.7 0"><Shape><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties hatched="true" hatchStyle="3" hatchColor="1 0 0"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <Transform translation="0 -2.7 0"><Shape><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties hatched="true" hatchStyle="12" hatchColor="1 1 1"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <Transform translation="3 -2.7 0"><Shape><Appearance><Material diffuseColor="0.2 0.7 0.9"/><FillProperties filled="false" hatched="true" hatchStyle="17" hatchColor="0 1 0"/></Appearance><Box size="2 2 2"/></Shape></Transform>
+      <TouchSensor DEF="TS"/>
+    </Group>
+  </Scene>
+</X3D>

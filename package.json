@@ -1,26 +1,178 @@
 {
-  "name": "x3d-babylon-studio",
-  "private": true,
+  "name": "x3d.babylonjs",
   "version": "1.0.0",
+  "description": "A standalone X3D 4.0/4.1 viewer and studio on Babylon.js: WebGPU first with WebGL2 fallback, reads X3D (XML, JSON, ClassicVRML, gzip), glTF, OBJ and STL, with the Babylon Inspector, a GPU profiler, post-FX, WebXR, exports (GLB, glTF, USDZ, 3MF, OBJ, STL) and a Node Zoo.",
+  "private": true,
   "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "x3d",
+    "babylonjs",
+    "webgpu",
+    "webgl2",
+    "viewer",
+    "web3d",
+    "gltf",
+    "webxr",
+    "vrml"
+  ],
   "scripts": {
     "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "build:single": "npm run typecheck && SINGLE=1 vite build && node tools/finish-single.mjs",
+    "build:all": "npm run build && npm run build:single",
+    "preview": "vite preview --port 5177",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
     "extract": "node tools/extract-x3d-engine.mjs",
-    "build": "tsc --noEmit && vite build",
-    "build:single": "tsc --noEmit && vite build && cp dist/index.html ../x3d-babylon-studio.html"
+    "zoo": "node tools/build-zoo.mjs",
+    "sync-loom": "node tools/extract-x3d-engine.mjs && node tools/build-zoo.mjs",
+    "build:embed": "npm run typecheck && vite build -c vite.embed.config.ts && node tools/finish-embed.mjs",
+    "desktop": "npm run build:single && electron desktop/main.cjs",
+    "dist:desktop": "npm run build:single && electron-builder",
+    "dist:linux": "npm run build:single && electron-builder --linux",
+    "dist:win": "npm run build:single && electron-builder --win",
+    "dist:mac": "npm run build:single && electron-builder --mac",
+    "baseline": "node tools/baseline.mjs"
   },
   "dependencies": {
     "babylonjs": "9.32.0",
+    "babylonjs-inspector": "9.32.0",
+    "babylonjs-loaders": "9.32.0",
+    "babylonjs-serializers": "9.32.0",
+    "fflate": "0.8.4",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.5.0",
+    "jsdom": "26.1.0",
     "typescript": "^5.8.3",
     "vite": "^6.3.5",
-    "vite-plugin-singlefile": "^2.1.0"
-  }
+    "vite-plugin-singlefile": "^2.1.0",
+    "vitest": "3.2.7",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "desktop/main.cjs",
+  "author": "x3d.babylonjs contributors",
+  "homepage": "https://github.com/hagopjay/x3d.babylonjs",
+  "build": {
+    "appId": "ai.x3d.babylonjs",
+    "productName": "x3d.babylonjs",
+    "copyright": "MIT",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "dist-single/x3d-babylonjs.html",
+      "package.json"
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "x3d",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "x3dz",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "x3dj",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "glb",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "gltf",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "stl",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "obj",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "x3dv",
+        "name": "3D model",
+        "role": "Viewer"
+      },
+      {
+        "ext": "wrl",
+        "name": "3D model",
+        "role": "Viewer"
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Graphics",
+      "maintainer": "x3d.babylonjs contributors <noreply@example.com>",
+      "icon": "build/icon.png",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.graphics-design",
+      "icon": "build/icon.png"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hagopjay/x3d.babylonjs.git"
+  },
+  "desktopName": "x3d.babylonjs.desktop"
 }

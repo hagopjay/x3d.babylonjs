@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Full" version="4.0"><Scene>
+<ProtoDeclare name="Widget"><ProtoInterface><field name="size" type="SFFloat" accessType="inputOutput" value="1"/></ProtoInterface>
+<ProtoBody><Shape><Cylinder DEF="Cyl"><IS><connect nodeField="radius" protoField="size"/></IS></Cylinder></Shape></ProtoBody></ProtoDeclare>
+</Scene></X3D>

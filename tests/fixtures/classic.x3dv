@@ -1,0 +1,12 @@
+#X3D V3.3 utf8
+PROFILE Interchange
+COMPONENT Geospatial:1
+META "title" "classic encoding"
+EXTERNPROTO Widget [ inputOutput SFFloat size ] [ "widget.x3d#Widget" "http://example.com/widget.x3d#Widget" ]
+DEF G Group {
+  children [
+    Shape { geometry Box { } }
+    Widget { size 2 }
+  ]
+}
+EXPORT G AS Root

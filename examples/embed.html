@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>&lt;x3d-babylon&gt; · embed X3D anywhere</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #080b12; color: #dbe4f3; font: 15px/1.55 system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 18px 60px; }
+  h1 { font-size: 28px; margin: 0 0 4px; } h1 code { color: #7ed6ff; }
+  p.sub { color: #93a3bd; margin: 0 0 22px; }
+  h2 { font-size: 16px; margin: 34px 0 8px; color: #fff; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  pre { background: #0e1422; border: 1px solid #1d2740; border-radius: 8px; padding: 12px; overflow: auto; font-size: 12.5px; color: #b9c8e4; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; align-items: center; }
+  button, select { background: #121a2c; color: #e8eefb; border: 1px solid #26334f; border-radius: 6px; padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  x3d-babylon { height: 320px; }
+  #log { color: #93a3bd; font-size: 12.5px; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1><code>&lt;x3d-babylon&gt;</code></h1>
+  <p class="sub">A drop-in web component: the x3d.babylonjs engine (Babylon.js 9, WebGPU or WebGL2) (X3D 4.0/4.1, glTF and friends, shadows, post-FX) in one tag. One script, no build step.</p>
+
+  <h2>1. A file</h2>
+  <x3d-babylon id="a" src="./scenes/demo.x3d" controls bloom tone="aces" env="studio"></x3d-babylon>
+<pre>&lt;script type="module" src="x3d-babylon.js"&gt;&lt;/script&gt;
+&lt;x3d-babylon src="scene.x3d" controls bloom tone="aces" env="studio"&gt;&lt;/x3d-babylon&gt;</pre>
+
+  <h2>2. Inline X3D, and live attributes</h2>
+  <div class="grid">
+    <x3d-babylon id="b" tone="aces" exposure="1.1" ao glow>
+      <script type="application/x3d+xml">
+        <X3D profile='Interchange' version='4.0'><Scene>
+          <Viewpoint description='Front' position='0 1.2 6'/>
+          <Viewpoint description='Above' position='0 6 3' orientation='1 0 0 -1.1'/>
+          <DirectionalLight direction='-.5 -1 -.4' intensity='1.1' shadows='true'/>
+          <Transform translation='0 -.55 0'><Shape><Appearance><PhysicalMaterial baseColor='.85 .86 .9' roughness='.8'/></Appearance><Box size='9 .1 9'/></Shape></Transform>
+          <Transform DEF='spin'><Shape><Appearance><PhysicalMaterial baseColor='.9 .35 .2' metallic='.9' roughness='.25'/></Appearance><Sphere radius='.9'/></Shape></Transform>
+          <Transform translation='1.9 -.1 0'><Shape><Appearance><PhysicalMaterial baseColor='.2 .55 .95' roughness='.4'/></Appearance><Box size='.8 .8 .8'/></Shape></Transform>
+          <Transform translation='-1.9 -.1 0'><Shape><Appearance><PhysicalMaterial baseColor='.3 .85 .5' roughness='.5'/></Appearance><Cone bottomRadius='.5' height='1'/></Shape></Transform>
+          <TimeSensor DEF='clock' cycleInterval='8' loop='true'/>
+          <OrientationInterpolator DEF='turn' key='0 .5 1' keyValue='0 1 0 0 0 1 0 3.14159 0 1 0 6.28318'/>
+          <ROUTE fromNode='clock' fromField='fraction_changed' toNode='turn' toField='set_fraction'/>
+          <ROUTE fromNode='turn' fromField='value_changed' toNode='spin' toField='set_rotation'/>
+        </Scene></X3D>
+      </script>
+    </x3d-babylon>
+    <div>
+      <div class="row">
+        <label>tone <select id="tone"><option>neutral</option><option selected>aces</option><option>standard</option></select></label>
+        <button id="bloom">Toggle bloom</button>
+        <button id="ao">Toggle AO</button>
+        <button id="rot">Toggle autorotate</button>
+      </div>
+      <div class="row"><button id="v0">Front</button><button id="v1">Above</button><button id="shot">Screenshot</button></div>
+      <div id="log">events appear here</div>
+<pre>const el = document.querySelector('x3d-babylon');
+el.setAttribute('bloom', '');
+el.bindViewpoint(1);
+el.addEventListener('load', e =&gt; console.log(e.detail));
+const png = await el.screenshot(2);</pre>
+    </div>
+  </div>
+
+  <h2>3. Attributes</h2>
+<pre>src · tone (neutral|aces|standard|none) · exposure · bloom · shadows · ao · glow · env (studio|observatory|warm-hall|none)
+autorotate · controls (viewpoint buttons) · viewpoint (index or label) · trusted (let Script nodes run) · loading="lazy"
+keep-running (do not pause while scrolled out of view) · backend (auto|webgpu|webgl2)
+
+methods: load(url) · loadXml(xml, name) · bindViewpoint(i) · screenshot(scale) · fit()   properties: viewpoints · paused · backend · runtime
+events:  load · error · viewpointchange      src may be .x3d, .x3dz, .x3dj, .x3dv / .wrl (ClassicVRML), glTF/GLB and more</pre>
+</main>
+<script type="module">
+  import './x3d-babylon.js';
+  const b = document.getElementById('b'), log = document.getElementById('log');
+  const say = (t) => { log.textContent = t; };
+  b.addEventListener('load', (e) => say(`load: ${e.detail.title || 'scene'}, ${e.detail.viewpoints.length} viewpoints`));
+  b.addEventListener('error', (e) => say('error: ' + e.detail.message));
+  const flip = (n) => b.toggleAttribute(n);
+  tone.onchange = () => b.setAttribute('tone', tone.value);
+  bloom.onclick = () => flip('bloom'); ao.onclick = () => flip('ao'); rot.onclick = () => flip('autorotate');
+  v0.onclick = () => b.bindViewpoint(0); v1.onclick = () => b.bindViewpoint(1);
+  shot.onclick = async () => { const blob = await b.screenshot(2); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'x3d-babylon.png'; a.click(); say('screenshot saved'); };
+</script>
+</body>
+</html>

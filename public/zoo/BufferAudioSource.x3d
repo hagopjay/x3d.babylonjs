@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head><component name="Sound" level="2"/><meta name="title" content="BufferAudioSource.x3d"/><meta name="description" content="Bridge fixture for BufferAudioSource: a sound held in the scene as numbers"/></head>
+  <Scene>
+    <BufferAudioSource DEF="N"/>
+    <BufferAudioSource DEF="SB" load="false" loop="true"/>
+  </Scene>
+</X3D>

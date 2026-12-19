@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { Sliders, Sparkles } from 'lucide-react';
 import { getEngineGlobals } from '../bridge/engineLoader';
 import type {
-  BabylonAccoutrements,
   EnvPreset,
   GizmoMode,
   PathMode,
   StudioPreferences,
+  BabylonAccoutrements,
   ToneMode,
   TransitionCurve,
   X3DNodeRecord,
@@ -20,6 +20,7 @@ interface InspectorPanelProps {
   prefs: StudioPreferences;
   nodeTick: number;
   onUpdateNodeField: (node: X3DNodeRecord, field: string, value: any) => void;
+  onRenameDef: (node: X3DNodeRecord, nextDef: string) => void;
   onBindViewpointNode: (node: X3DNodeRecord) => void;
   onToggleOrtho: () => void;
   onSetCamFov: (fovRad: number) => void;
@@ -49,6 +50,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   prefs,
   nodeTick,
   onUpdateNodeField,
+  onRenameDef,
   onBindViewpointNode,
   onToggleOrtho,
   onSetCamFov,
@@ -57,8 +59,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const [tab, setTab] = useState<'node' | 'studio'>('studio');
 
-  // Switch automatically to X3D Node tab whenever a node is explicitly clicked if user has no active preference,
-  // OR keep user in control via tabs while surfacing node header at top.
   const fieldEntries = useMemo(() => {
     if (!selectedNode) return [];
     const { R, CAT } = getEngineGlobals();
@@ -70,8 +70,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       if (k === 'metadata' || k === 'IS') continue;
       const d = defs[k];
       const cf = catFields[k];
-      const type = (d && d[0]) || (cf && cf[0]) || 'SFString';
-      const access = (d && d[1]) || (cf && cf[1]) || 'io';
+      const type = (d && d[0]) || (cf && (cf.type || cf[0])) || 'SFString';
+      const access = (d && d[1]) || (cf && (cf.accessType || cf[1])) || 'io';
       if (type === 'SFNode' || type === 'MFNode') continue;
       if (access === 'out' || access === 'outputOnly') continue;
       list.push({ name: k, type, access, val: selectedNode.f?.[k] });
@@ -156,6 +156,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         />
       );
     }
+    if (f.type === 'MFString' && Array.isArray(v) && v.length <= 6) {
+      return (
+        <input
+          type="text"
+          className="ctrl-input"
+          style={{ width: 145 }}
+          title="Pipe-separated (|) strings for MFString"
+          value={v.join(' | ')}
+          onChange={(e) =>
+            onUpdateNodeField(
+              node,
+              f.name,
+              e.target.value.split('|').map((s) => s.trim()).filter((_, i, a) => a.length === 1 || a[i].length > 0),
+            )
+          }
+        />
+      );
+    }
     if (ArrayBuffer.isView(v) || Array.isArray(v)) {
       const len = (v as any).length || 0;
       const preview = len <= 6 ? Array.from(v as any).map((x) => (typeof x === 'number' ? Number(x).toFixed(2) : String(x))).join(', ') : `[${len} items]`;
@@ -184,26 +202,37 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <>
             {!selectedNode ? (
               <div className="section-card" style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 16 }}>
-                Click any node in the Scene Explorer or pick a 3D mesh in the viewport to inspect and live-edit its X3D fields.
+                Click any node in the Scene Explorer or pick a 3D mesh in the viewport to inspect and live-edit its X3D fields &amp; metadata.
               </div>
             ) : (
               <>
                 <div className="section-card">
                   <div className="section-hdr">
                     <span>&lt;{selectedNode.type}&gt;</span>
-                    {selectedNode.def && <span style={{ color: 'var(--accent)' }}>DEF {selectedNode.def}</span>}
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--text-dim)' }}>#{selectedNode.id}</span>
+                  </div>
+                  <div className="ctrl-row" style={{ marginTop: 4 }}>
+                    <span className="ctrl-label">DEF Name</span>
+                    <input
+                      type="text"
+                      className="ctrl-input"
+                      style={{ width: 145 }}
+                      placeholder="(anonymous)"
+                      value={selectedNode.def || ''}
+                      onChange={(e) => onRenameDef(selectedNode, e.target.value)}
+                    />
                   </div>
                   {(selectedNode.type === 'Viewpoint' || selectedNode.type === 'OrthoViewpoint' || selectedNode.type === 'GeoViewpoint') && (
                     <button
                       className="btn-primary"
-                      style={{ width: '100%', marginTop: 4 }}
+                      style={{ width: '100%', marginTop: 6 }}
                       onClick={() => onBindViewpointNode(selectedNode)}
                     >
                       Fly Camera to Viewpoint
                     </button>
                   )}
                   {selectedNode.type === 'HAnimPose' && (
-                    <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                    <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                       <button className="btn-primary" style={{ flex: 1 }} onClick={() => onUpdateNodeField(selectedNode, 'commencePose', true)}>
                         Commence Pose
                       </button>
@@ -383,6 +412,36 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <button className={`tool-chip ${acc.sharpen ? 'active' : ''}`} style={{ padding: '0 6px' }} onClick={() => onUpdateAcc({ sharpen: !acc.sharpen })}>Shp</button>
                 </div>
               </div>
+              <div className="ctrl-row">
+                <span className="ctrl-label">AO / Outline / Glow</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  <button className={`tool-chip ${acc.ao ? 'active' : ''}`} style={{ padding: '0 6px' }} title="Screen-space ambient occlusion (SSAO2)" onClick={() => onUpdateAcc({ ao: !acc.ao })}>AO</button>
+                  <button className={`tool-chip ${acc.outline ? 'active' : ''}`} style={{ padding: '0 6px' }} title="Outline the selected node" onClick={() => onUpdateAcc({ outline: !acc.outline })}>Out</button>
+                  <button className={`tool-chip ${acc.glow ? 'active' : ''}`} style={{ padding: '0 6px' }} title="Emissive glow (Babylon GlowLayer)" onClick={() => onUpdateAcc({ glow: !acc.glow })}>Glow</button>
+                </div>
+              </div>
+              {acc.ao && (
+                <div className="ctrl-row">
+                  <span className="ctrl-label">AO Strength ({acc.aoIntensity.toFixed(2)})</span>
+                  <input type="range" min={0} max={2} step={0.05} value={acc.aoIntensity} className="ctrl-slider" onChange={(e) => onUpdateAcc({ aoIntensity: parseFloat(e.target.value) })} />
+                </div>
+              )}
+              <div className="ctrl-row">
+                <span className="ctrl-label">Depth of Field</span>
+                <input type="checkbox" checked={acc.dof} onChange={(e) => onUpdateAcc({ dof: e.target.checked })} />
+              </div>
+              {acc.dof && (
+                <>
+                  <div className="ctrl-row">
+                    <span className="ctrl-label">Aperture ({acc.dofAperture.toFixed(1)})</span>
+                    <input type="range" min={0.2} max={10} step={0.1} value={acc.dofAperture} className="ctrl-slider" onChange={(e) => onUpdateAcc({ dofAperture: parseFloat(e.target.value) })} />
+                  </div>
+                  <div className="ctrl-row">
+                    <span className="ctrl-label">Focus ({acc.dofFocus > 0 ? acc.dofFocus.toFixed(1) + ' m' : 'orbit centre'})</span>
+                    <input type="range" min={0} max={60} step={0.25} value={acc.dofFocus} className="ctrl-slider" onChange={(e) => onUpdateAcc({ dofFocus: parseFloat(e.target.value) })} />
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Environment IBL & Lighting */}

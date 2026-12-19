@@ -4,7 +4,7 @@ import { Check, Copy, Download, RefreshCw, X } from 'lucide-react';
 interface SourceEditorModalProps {
   open: boolean;
   sourceXml: string;
-  onExportCanonical: () => { xml: string; version: string; nodeTypes: string[]; losses: string[] };
+  onExportCanonical: (mode: 'ir' | 'walk') => { xml: string; version: string; nodeTypes: string[]; losses: string[] };
   onApplyXml: (xml: string) => void;
   onDownloadXml: (xml: string) => void;
   onClose: () => void;
@@ -19,31 +19,35 @@ export const SourceEditorModal: React.FC<SourceEditorModalProps> = ({
   onClose,
 }) => {
   const [text, setText] = useState(sourceXml);
-  const [mode, setMode] = useState<'loaded' | 'canonical'>('loaded');
+  const [mode, setMode] = useState<'loaded' | 'ir' | 'walk'>('loaded');
   const [metaInfo, setMetaInfo] = useState<string>('');
+  const [losses, setLosses] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (open) {
       setMode('loaded');
       setText(sourceXml);
+      setLosses([]);
       setMetaInfo(`${sourceXml.split('\n').length} lines · ${(sourceXml.length / 1024).toFixed(1)} KB`);
     }
   }, [open, sourceXml]);
 
   if (!open) return null;
 
-  const switchMode = (nextMode: 'loaded' | 'canonical') => {
+  const switchMode = (nextMode: 'loaded' | 'ir' | 'walk') => {
     setMode(nextMode);
-    if (nextMode === 'canonical') {
-      const res = onExportCanonical();
-      setText(res.xml);
-      setMetaInfo(
-        `X3D ${res.version} · ${res.nodeTypes.length} node types · ${res.losses.length} writer notes`,
-      );
-    } else {
+    if (nextMode === 'loaded') {
       setText(sourceXml);
+      setLosses([]);
       setMetaInfo(`${sourceXml.split('\n').length} lines · ${(sourceXml.length / 1024).toFixed(1)} KB`);
+    } else {
+      const res = onExportCanonical(nextMode);
+      setText(res.xml);
+      setLosses(res.losses || []);
+      setMetaInfo(
+        `X3D ${res.version} · ${res.nodeTypes.length} node types · ${res.losses.length} walker notes`,
+      );
     }
   };
 
@@ -65,10 +69,17 @@ export const SourceEditorModal: React.FC<SourceEditorModalProps> = ({
               Active Buffer
             </button>
             <button
-              className={`tool-chip ${mode === 'canonical' ? 'gold active' : ''}`}
-              onClick={() => switchMode('canonical')}
+              className={`tool-chip ${mode === 'ir' ? 'gold active' : ''}`}
+              onClick={() => switchMode('ir')}
             >
-              X3DWriter 4.1 Output
+              X3DWriter 4.1 (IR)
+            </button>
+            <button
+              className={`tool-chip ${mode === 'walk' ? 'emerald active' : ''}`}
+              onClick={() => switchMode('walk')}
+              title="Extract X3D directly from the live BABYLON.Scene via walkBabylon (engine state only)"
+            >
+              walkBabylon (Scene)
             </button>
             <button className="tool-chip" onClick={onClose} style={{ padding: '0 6px' }}>
               <X size={13} />
@@ -77,6 +88,11 @@ export const SourceEditorModal: React.FC<SourceEditorModalProps> = ({
         </div>
 
         <div className="modal-scroll" style={{ padding: 0 }}>
+          {losses.length > 0 && (
+            <div style={{ padding: '6px 14px', background: 'rgba(251, 191, 36, 0.08)', borderBottom: '1px solid var(--border)', fontSize: 10.5, color: '#fde68a' }}>
+              <strong>Walker Notes:</strong> {losses.slice(0, 4).join(' · ')}{losses.length > 4 ? ` (+${losses.length - 4} more)` : ''}
+            </div>
+          )}
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}

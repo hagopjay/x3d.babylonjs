@@ -1,0 +1,34 @@
+#VRML V2.0 utf8
+# a VRML97 file: PROTO with IS, Script, ROUTE inside a node body, USE, LOD level, Switch choice
+PROTO Lamp [
+  exposedField SFColor colour 1 0.8 0.2
+  field SFVec3f at 0 1 0
+  eventIn SFBool on
+] {
+  Transform { translation IS at children [
+    Shape { appearance Appearance { material Material { diffuseColor IS colour } }
+            geometry Sphere { radius 0.25 } }
+  ] }
+}
+DEF Clock TimeSensor { cycleInterval 4, loop TRUE }
+DEF Mover PositionInterpolator { key [ 0, 0.5, 1 ] keyValue [ 0 0 0, 1 2 0, 0 0 0 ] }
+DEF Ball Transform {
+  children [
+    DEF S Shape {
+      appearance Appearance { material DEF M Material { diffuseColor 0.2 0.4 1 shininess 0.6 } }
+      geometry IndexedFaceSet { coord Coordinate { point [ 0 0 0, 1 0 0, 1 1 0, 0 1 0 ] } coordIndex [ 0 1 2 3 -1 ] solid FALSE }
+    }
+  ]
+  ROUTE Mover.value_changed TO Ball.set_translation
+}
+LOD { range [ 10 ] level [ USE S, Shape { geometry Box { size 1 1 1 } } ] }
+Switch { whichChoice 0 choice [ Lamp { colour 0 1 0 } ] }
+DEF Txt Shape { geometry Text { string [ "Hello \"VRML\"", "second" ] fontStyle FontStyle { justify [ "MIDDLE" "MIDDLE" ] } } }
+DEF Tog Script {
+  eventIn SFTime touched
+  eventOut SFBool state
+  field SFBool s FALSE
+  url "javascript: function touched(v, t) { s = !s; state = s; }"
+}
+Viewpoint { position 0 1 8 description "Front view" }
+ROUTE Clock.fraction_changed TO Mover.set_fraction
