@@ -1,10 +1,14 @@
 import type * as B_TYPES from 'babylonjs';
 // The engine files are classic scripts that read BABYLON from the global the <script> in index.html sets (x3d.loom convention).
+import earcut from 'earcut';
+// mapbox earcut for concave faces (x3d-extensions.js earcutSimple); Babylon's PolygonMeshBuilder reads the same global
+(globalThis as any).earcut ??= earcut;
 import '../engine/x3d-catalogue.js';
 import '../engine/x3d-writer.js';
 import '../engine/x3d-walk-babylon.js';
 import '../engine/x3d-babylon-core.js';
 import '../engine/x3d-extensions.js';
+import '../engine/x3d-wgsl-glsl.js';
 import '../engine/x3d-babylon-hardening.js';
 import { classicVrmlToXml, isClassicVrml } from './vrml';
 import { expandExternProtos } from './externproto';

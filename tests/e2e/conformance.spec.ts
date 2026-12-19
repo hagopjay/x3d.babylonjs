@@ -150,3 +150,36 @@ test('DEF/USE: a change to a shared Material reaches every use', async ({ page }
   for (const c of r) { expect(c[0]).toBeLessThan(0.05); expect(c[1]).toBeGreaterThan(0.5); }
   expect(errors).toEqual([]);
 });
+
+test('IndexedFaceSet: concave faces are cut right at micrometre scale and a 400-corner face is fast', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  // the same L at 1e-5 scale (10 um CAD in metres), and a 400-corner star (concave at every second corner)
+  const s = 1e-5, L = [2, 1, 1, 1, 1, 2, 0, 2, 0, 0, 2, 0].map((v, i) => (i % 2 === 0 ? v * s : v * s));
+  const pts = [] as number[];
+  for (let i = 0; i < 6; i++) pts.push(L[2 * i], L[2 * i + 1], 0);
+  const star = [] as number[], N = 400;
+  for (let i = 0; i < N; i++) { const a = (i / N) * Math.PI * 2, r = i % 2 ? 0.6 : 1; star.push(r * Math.cos(a), r * Math.sin(a), 0); }
+  await openXml(page, `<X3D profile="Full" version="4.0"><Scene>
+    <Shape><IndexedFaceSet DEF="M" coordIndex="0 1 2 3 4 5 -1"><Coordinate point="${pts.join(' ')}"/></IndexedFaceSet></Shape>
+    <Shape><IndexedFaceSet DEF="S" coordIndex="${[...Array(N).keys()].join(' ')} -1"><Coordinate point="${star.join(' ')}"/></IndexedFaceSet></Shape>
+    </Scene></X3D>`);
+  const r = await page.evaluate((sc) => {
+    const rt = (window as any).__x3dStudio.runtime, body = rt.body, w = rt.world;
+    const area = (d: any) => { let A = 0; for (let t = 0; t < d.idx.length; t += 3) { const [a, b, c] = [0, 1, 2].map((j) => [d.pos[d.idx[t + j] * 3], d.pos[d.idx[t + j] * 3 + 1]]); A += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2; } return A; };
+    const inside = (x: number, y: number) => x > 0 && y > 0 && x < 2 * sc && y < 2 * sc && !(x > sc && y > sc);
+    const M = body.geometryData(w.defs.get('M'));
+    let allIn = true;
+    for (let t = 0; t < M.idx.length; t += 3) { const c = [0, 1].map((j) => (M.pos[M.idx[t] * 3 + j] + M.pos[M.idx[t + 1] * 3 + j] + M.pos[M.idx[t + 2] * 3 + j]) / 3); if (!inside(c[0], c[1])) allIn = false; }
+    const t0 = performance.now(); const S = body.geometryData(w.defs.get('S')); const ms = performance.now() - t0;
+    return { mTris: M.idx.length / 3, mArea: area(M) / (sc * sc), allIn, sTris: S.idx.length / 3, sArea: area(S), ms };
+  }, s);
+  expect(r.mTris).toBe(4);
+  expect(r.allIn).toBe(true);
+  expect(r.mArea).toBeCloseTo(3, 6);                       // the L's area, in units of scale^2, all triangles facing +z
+  expect(r.sTris).toBe(398);                               // n - 2 triangles
+  // the star's area: N/2 kites of two triangles each, 0.5 * r1 * r2 * sin(2pi/N) per triangle
+  expect(r.sArea).toBeCloseTo(400 * 0.5 * 1 * 0.6 * Math.sin((2 * Math.PI) / 400), 4);
+  expect(r.ms).toBeLessThan(200);
+  expect(errors).toEqual([]);
+});

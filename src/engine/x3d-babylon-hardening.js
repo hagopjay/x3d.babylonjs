@@ -20,8 +20,17 @@
 // 13. Look: shadow generators kept across look changes; SSAO2, depth of field, GlowLayer.
 // 14. Scene bounds that leave the Background sky out (Fit, grid, fly speed).
 // 15. Camera sanity: a non-finite pose is refused and a NaN camera is reset (one bad scene poisoned every later one).
-// 16. WebGL2 fallback for WGSL-only shaders: a ShaderMaterial whose WGSL program has no GLSL port draws flat instead of
-//     making Babylon fetch "<name>.vertex.fx" from the server (a 404 and an invisible shape).
+// 16. WGSL-only shaders on WebGL2: a ShaderMaterial whose WGSL program has no GLSL twin is translated to GLSL
+//     (x3d-wgsl-glsl.js), also where x3d-extensions.js has a hand-written twin (the twin is the fallback); only if both
+//     are missing does it draw as a flat proxy. Before, Babylon fetched "<name>.vertex.fx"
+//     from the server (a 404) and the shape was invisible.
+// 17. The root of §15's NaN: a Text whose fontStyle is a ScreenFontStyle. The body's text path reads FontStyle.size, which a
+//     ScreenFontStyle does not have (it has pointSize), so every vertex was NaN, the scene bounds went NaN and Fit computed a
+//     NaN pose. The text now gets a size (pointSize / 12, so the default 12 pt is 1 unit, as a FontStyle's default), and a
+//     note says it is not drawn in screen pixels. Also: a ScreenGroup whose origin sits at the camera's depth gets scale 0
+//     (and a NaN rotation from the decomposition); its last good placement is kept for that frame.
+// 18. Babylon's lazy sphericalPolynomial getter wrote through a texture disposed while its conversion ran (engine switch);
+//     the write now goes to the InternalTexture it started with.
 
 (function (G) {
   const B = G.BABYLON;
@@ -540,7 +549,36 @@
     }
     this.applyNavigation();
     try { this._applyExtraLook(cfg); } catch (e) { console.warn('[x3d.babylonjs] look', e); }
+    // meshes that arrive later (an Inline that loads, a Switch or LOD that builds a child, addChildren) join the shadows
+    // without a rebuild: the studio only listed casters when the look was applied
+    if (this.scene && this._lateObsScene !== this.scene) {
+      this._lateObsScene = this.scene;
+      this._lateMeshes = [];
+      this.scene.onNewMeshAddedObservable.add((m) => { if (this._lateMeshes) this._lateMeshes.push({ m, tries: 0 }); });
+    }
   };
+  P._adoptLateMeshes = function () {
+    const q = this._lateMeshes;
+    if (!q || !q.length) return;
+    const gens = (this.accCfg && this.accCfg.shadows && this._shadowGens) || [];
+    if (!gens.length) { q.length = 0; return; }
+    const rest = [];
+    let added = 0;
+    for (const e of q) {
+      const m = e.m;
+      if (!m || m.isDisposed()) continue;
+      const md = m.metadata;
+      if (!md || !md.shape) { if (++e.tries < 30) rest.push(e); continue; }          // metadata comes right after the mesh
+      if (md.text || md.aid) continue;
+      m.receiveShadows = true;
+      if (md.shape.f && md.shape.f.castShadow !== false) for (const g of gens) { try { g.addShadowCaster(m); } catch { /* gone */ } }
+      added++;
+    }
+    this._lateMeshes = rest;
+    if (added) this._shadowKey = shadowKey(this, this.accCfg);                         // the next look change keeps them
+  };
+  const frameLate = P.frame;
+  P.frame = function () { if (this._lateMeshes && this._lateMeshes.length) { try { this._adoptLateMeshes(); } catch (e) { /* never in the way of a frame */ } } return frameLate.call(this); };
   P._applyExtraLook = function (cfg) {
     const sc = this.scene, cam = this.cam;
     // ambient occlusion
@@ -692,7 +730,8 @@ void main(void) {
 }`;
     GLS['x3dFallbackFragmentShader'] = `precision highp float;
 void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
-    const Base = B.ShaderMaterial, warned = new Set();
+    const Base = B.ShaderMaterial, warned = new Set(), cache = new Map();
+    let seq = 0;
     const key = (sp, kind) => (typeof sp === 'string' ? sp : sp && (sp[kind] || sp[kind + 'Element'])) || '';
     G.__x3dShaderFallbacks = G.__x3dShaderFallbacks || [];
     class FallbackShaderMaterial extends Base {
@@ -703,7 +742,31 @@ void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
         let sp = shaderPath;
         if (!isWG && opts.shaderLanguage === B.ShaderLanguage.WGSL && sp && typeof sp === 'object' && !sp.vertexSource && !sp.fragmentSource) {
           const v = key(sp, 'vertex'), f = key(sp, 'fragment');
-          if (!GLS[v + 'VertexShader'] || !GLS[f + 'FragmentShader']) {
+          let translated = false;
+          // translator first, even where x3d-extensions.js has a hand-written GLSL twin: the translation follows the core's
+          // WGSL as it is today (x3d.loom's 153 scene specs pass on WebGL2 this way); the twins remain the fallback
+          if (G.X3DWgslToGlsl) {
+            const W = B.ShaderStore.ShadersStoreWGSL, vs = W[v + 'VertexShader'], fs = W[f + 'FragmentShader'];
+            if (vs && fs) {
+              try {
+                // one GLSL pair per distinct source pair: a volume rebuilt with the same styles reuses its program
+                let tag = cache.get(vs + '\u0000' + fs);
+                if (!tag) {
+                  const gv = G.X3DWgslToGlsl.translate(vs, 'vertex'), gf = G.X3DWgslToGlsl.translate(fs, 'fragment');
+                  tag = 'x3dw2g_' + (++seq);
+                  GLS[tag + 'VertexShader'] = gv; GLS[tag + 'FragmentShader'] = gf;
+                  cache.set(vs + '\u0000' + fs, tag);
+                }
+                sp = { vertex: tag, fragment: tag };
+                opts.shaderLanguage = B.ShaderLanguage.GLSL;
+                translated = true;
+                G.__x3dShaderTranslations = (G.__x3dShaderTranslations || 0) + 1;
+              } catch (e) {
+                if (!warned.has('tx:' + e.message)) { warned.add('tx:' + e.message); console.warn(`[x3d.babylonjs] ${name}: WGSL to GLSL failed (${e.message})`); }
+              }
+            }
+          }
+          if (!translated && (!GLS[key(sp, 'vertex') + 'VertexShader'] || !GLS[key(sp, 'fragment') + 'FragmentShader'])) {
             const wvp = (opts.uniforms || []).includes('worldViewProjection');
             sp = { vertex: 'x3dFallback', fragment: 'x3dFallback' };
             opts.shaderLanguage = B.ShaderLanguage.GLSL;
@@ -721,5 +784,69 @@ void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
       }
     }
     B.ShaderMaterial = FallbackShaderMaterial;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 17. ScreenFontStyle text and ScreenGroup at the camera's depth (see the header)
+  // ---------------------------------------------------------------------------
+  if (P.makeText) {
+    const makeText0 = P.makeText;
+    P.makeText = function (shape, g, spec, name) {
+      const fsn = g && g.f && g.f.fontStyle;
+      if (fsn && fsn.f && !Number.isFinite(Number(fsn.f.size))) {
+        const pt = Number(fsn.f.pointSize);
+        const size = Number.isFinite(pt) && pt > 0 ? pt / 12 : 1;
+        const fs2 = Object.create(fsn, { f: { value: Object.assign({ justify: ['BEGIN'], family: ['SERIF'], spacing: 1, style: 'PLAIN' }, fsn.f, { size }), writable: true, configurable: true } });
+        const g2 = Object.create(g, { f: { value: Object.assign({}, g.f, { fontStyle: fs2 }), writable: true, configurable: true } });
+        if (!this._screenFontNoted && this.note) { this._screenFontNoted = true; this.note(`ScreenFontStyle: text drawn at ${size.toFixed(2)} units (pointSize / 12), not in screen pixels`); }
+        return makeText0.call(this, shape, g2, spec, name);
+      }
+      return makeText0.call(this, shape, g, spec, name);
+    };
+  }
+  if (BR.layout && BR.layout.placeScreen) {
+    const place0 = BR.layout.placeScreen;
+    const finiteTN = (tn) => [tn.scaling.x, tn.scaling.y, tn.scaling.z, tn.position.x, tn.position.y, tn.position.z].every(Number.isFinite) &&
+      Math.abs(tn.scaling.x) > 1e-12 && (!tn.rotationQuaternion || [tn.rotationQuaternion.x, tn.rotationQuaternion.y, tn.rotationQuaternion.z, tn.rotationQuaternion.w].every(Number.isFinite));
+    BR.layout.placeScreen = function (body, r) {
+      const tn = r && r.tn;
+      if (!tn) return place0.call(this, body, r);
+      const keep = { s: tn.scaling.clone(), p: tn.position.clone(), q: tn.rotationQuaternion ? tn.rotationQuaternion.clone() : null };
+      const out = place0.call(this, body, r);
+      if (!finiteTN(tn)) {
+        // the origin sits at the camera's depth this frame: keep the last good placement (or a neutral one) until it moves
+        tn.scaling.copyFrom(finiteTN({ scaling: keep.s, position: keep.p, rotationQuaternion: keep.q }) ? keep.s : new B.Vector3(1e-3, 1e-3, 1e-3));
+        tn.position.copyFrom([keep.p.x, keep.p.y, keep.p.z].every(Number.isFinite) ? keep.p : B.Vector3.Zero());
+        tn.rotationQuaternion = keep.q && [keep.q.x, keep.q.y, keep.q.z, keep.q.w].every(Number.isFinite) ? keep.q : B.Quaternion.Identity();
+        if (body && !body._screenNaNNoted && body.note) { body._screenNaNNoted = true; body.note('a ScreenGroup sat at the camera\'s depth for a frame; its last placement was kept'); }
+      }
+      return out;
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 18. Babylon's lazy sphericalPolynomial getter starts an async conversion and, when it resolves, writes through
+  //     `this._texture`. A texture disposed in between (an engine switch, a scene closed while its environment was
+  //     still being filtered) has `_texture === null`, and the write throws an unhandled "Cannot set properties of
+  //     null (setting '_sphericalPolynomial')". The same getter, holding the InternalTexture it started with.
+  // ---------------------------------------------------------------------------
+  const BT = B.BaseTexture && B.BaseTexture.prototype;
+  const spd = BT && Object.getOwnPropertyDescriptor(BT, 'sphericalPolynomial');
+  const Tools = B.CubeMapToSphericalPolynomialTools;
+  if (spd && spd.get && spd.set && Tools && Tools.ConvertCubeMapTextureToSphericalPolynomial && !spd.get.__x3d) {
+    const get = function () {
+      const t = this._texture;
+      if (!t) return null;
+      if (t._sphericalPolynomial || t._sphericalPolynomialComputed) return t._sphericalPolynomial;
+      if (t.isReady && !t._sphericalPolynomialPromise) {
+        const pr = Tools.ConvertCubeMapTextureToSphericalPolynomial(this);
+        t._sphericalPolynomialPromise = pr;
+        if (pr === null) t._sphericalPolynomialComputed = true;
+        else pr.then((sp) => { t._sphericalPolynomial = sp; t._sphericalPolynomialComputed = true; }, () => { t._sphericalPolynomialComputed = true; });
+      }
+      return null;
+    };
+    get.__x3d = true;
+    Object.defineProperty(BT, 'sphericalPolynomial', { get, set: spd.set, enumerable: spd.enumerable, configurable: true });
   }
 })(typeof window !== 'undefined' ? window : globalThis);

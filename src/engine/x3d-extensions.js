@@ -423,22 +423,36 @@
     let gpuAdapter = null;
 
     if (mode !== 'webgl2' && navigator.gpu && B.WebGPUEngine) {
+      // A browser can hand out an adapter whose device never arrives (a GPU process that is restarting, a blocklisted
+      // driver): in Auto mode give WebGPU a deadline, then fall back instead of waiting on a black canvas forever.
+      const deadline = (p, ms, what) => mode === 'webgpu' ? p : Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ' took longer than ' + ms / 1000 + ' s')), ms))]);
+      let we = null;
       try {
-        gpuAdapter = await navigator.gpu.requestAdapter();
+        gpuAdapter = await deadline(navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), 10000, 'requestAdapter');
         if (gpuAdapter) {
-          const we = new B.WebGPUEngine(this.canvas, {
+          we = new B.WebGPUEngine(this.canvas, {
             antialias: true,
             adaptToDeviceRatio: true,
             powerPreference: 'high-performance',
             stencil: true,
           });
-          await we.initAsync();
+          await deadline(we.initAsync(), 20000, 'WebGPU device start');
           e = we;
           isWebGPU = true;
         }
       } catch (err) {
         if (mode === 'webgpu') throw err;
+        console.warn('[x3d.babylonjs] WebGPU did not start, using WebGL2:', err);
+        this._webgpuFailure = String((err && err.message) || err);
+        try { we && we.dispose(); } catch { /* half started */ }
         e = null;
+        gpuAdapter = null;
+        // a canvas that has handed out a 'webgpu' context can never give a 'webgl2' one: draw on a fresh canvas
+        if (we && this.canvas && this.canvas.parentNode) {
+          const fresh = this.canvas.cloneNode(false);
+          this.canvas.replaceWith(fresh);
+          this.canvas = fresh;
+        }
       }
     }
     if (mode === 'webgpu' && !e) {
@@ -560,11 +574,38 @@
   };
 
   // ElevationGrid & TriangleSet geometry + Tangent & creaseAngle & concave ear-clipping
-  function earcutSimple(pts2d) {
+  function earcutSimple(pts2d0) {
     // Clean 2D polygon triangulation (ear clipping) for concave X3D IndexedFaceSet polygons
-    const n = pts2d.length;
+    const n = pts2d0.length;
     if (n < 3) return [];
     if (n === 3) return [0, 1, 2];
+    // x3d.babylonjs: the face is moved to its bounding box and scaled to unit size first, so the tolerances below are
+    // relative (they were absolute: a face of 10 um CAD geometry in metres has cross products near 1e-10 and was cut wrong)
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts2d0) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+    const ext = Math.max(x1 - x0, y1 - y0);
+    if (!(ext > 0) || !Number.isFinite(ext)) return [];
+    const pts2d = pts2d0.map((p) => [(p[0] - x0) / ext, (p[1] - y0) / ext]);
+    // with mapbox earcut on the page (x3d.babylonjs sets it), use it: O(n log n) with z-order hashing instead of O(n^3),
+    // and it copes with self-touching outlines; each triangle is turned to the face's own winding, as below
+    if (G.earcut && n > 3) {
+      try {
+        const flat = new Float64Array(n * 2);
+        for (let i = 0; i < n; i++) { flat[2 * i] = pts2d[i][0]; flat[2 * i + 1] = pts2d[i][1]; }
+        const t = G.earcut(flat);
+        if (t && t.length) {
+          let A = 0;
+          for (let i = 0; i < n; i++) { const p = pts2d[i], q = pts2d[(i + 1) % n]; A += p[0] * q[1] - q[0] * p[1]; }
+          const out = Array.from(t);
+          for (let i = 0; i + 2 < out.length; i += 3) {
+            const a = pts2d[out[i]], b = pts2d[out[i + 1]], c = pts2d[out[i + 2]];
+            const ta = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if ((ta < 0) !== (A < 0)) { const k = out[i + 1]; out[i + 1] = out[i + 2]; out[i + 2] = k; }
+          }
+          return out;
+        }
+      } catch (e) { /* fall through to the ear clipper below */ }
+    }
     const idx = [];
     for (let i = 0; i < n; i++) idx.push(i);
     let area = 0;

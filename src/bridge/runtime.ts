@@ -125,8 +125,12 @@ export class X3DBabylonStudioRuntime {
     });
     try {
       await body.init();
+      // a WebGPU start that failed half way leaves its canvas unusable for WebGL2; the body then draws on a fresh one
+      if (body.canvas && body.canvas !== canvas) this.canvas = body.canvas;
+      if (body._webgpuFailure) body.note?.('WebGPU did not start (' + body._webgpuFailure + '); drawing with WebGL2');
     } catch (e: any) {
       try { body.dispose?.(); } catch { /* ignore */ }
+      if (body.canvas && body.canvas !== canvas) body.canvas.remove();
       canvas.remove();
       this.canvas = null;
       const mode = this.prefs?.engineMode || 'auto';

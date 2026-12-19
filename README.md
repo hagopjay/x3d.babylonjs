@@ -25,7 +25,7 @@ Link to a scene: `?url=https://…/scene.x3d`, `?sample=first-light`, `?zoo=Extr
 
 | | what you get here |
 |---|---|
-| **WebGPU first** | `Babylon → Rendering backend`: Auto (WebGPU when the browser has an adapter, else WebGL2), WebGPU, or WebGL2. Switching rebuilds the engine and reopens the scene in place; the status bar names the backend and GPU. |
+| **WebGPU first** | `Babylon → Rendering backend`: Auto (WebGPU when the browser has an adapter, else WebGL2), WebGPU, or WebGL2. Switching rebuilds the engine and reopens the scene in place; the status bar names the backend and GPU. On WebGL2 the engine's WGSL-only shaders (volume rendering styles, wide lines, point sprites, hatching) are translated to GLSL on the fly, so both backends draw the same scene. |
 | **Inspector** | `F12`-style Babylon Inspector v2 over the live scene: every mesh, material, texture, light, pipeline and effect layer, editable. Loaded only when opened. |
 | **Profiler** | `Babylon → Profiler`: GPU frame time, draw calls, active meshes, vertices, frame / render / evaluate phases (EngineInstrumentation + SceneInstrumentation). Shown in the telemetry panel. |
 | **Post-FX** | Babylon's DefaultRenderingPipeline (tone mapping, bloom, FXAA, MSAA, vignette, grain, sharpen, chromatic aberration, **depth of field** with auto focus on the orbit centre), **SSAO2**, **GlowLayer** for emissive materials, HighlightLayer selection outline. |
@@ -73,8 +73,8 @@ Scene scripts are off for files you open until you press **Run scripts**; entity
 ## Tests
 
 ```bash
-npm test                                   # vitest: formats, limits, ClassicVRML, X3D JSON, bundles (24)
-CHROME_PATH=/usr/bin/google-chrome npm run test:e2e   # Playwright on WebGL2/SwiftShader (18), about 6 minutes
+npm test                                   # vitest: formats, limits, ClassicVRML, X3D JSON, bundles, WGSL to GLSL (33)
+CHROME_PATH=/usr/bin/google-chrome npm run test:e2e   # Playwright on SwiftShader: WebGL2, plus WebGPU through a canvas stub
 ```
 
 The e2e suite covers every sample, every input format, broken files, script trust, every export and a GLB round trip, context loss, a scene that throws every frame, Inspector / profiler / backend switch, shadow caching, AO/glow/DOF toggling, X3D conformance (bind stacks, headlight, concave faces, DEF/USE, memory across reloads) and **all 203 Node Zoo scenes** (no page errors, no failed loads, no frame errors, at least one frame each).
@@ -86,6 +86,7 @@ The e2e suite covers every sample, every input format, broken files, script trus
 | `src/engine/x3d-babylon-core.js`, `x3d-catalogue.js`, `x3d-writer.js`, `x3d-walk-babylon.js` | extracted from x3d.loom by `tools/extract-x3d-engine.mjs`; do not edit here |
 | `src/engine/x3d-extensions.js` | studio layer: engine init (WebGPU/WebGL2), viewpoint dock, look, fit, IFS triangulation, WGSL→GLSL shim |
 | `src/engine/x3d-babylon-hardening.js` | every fix and Babylon extra, as wrappers (see the numbered list at its top) |
+| `src/engine/x3d-wgsl-glsl.js` | WGSL to GLSL ES 3.0 translator for the WebGL2 backend (also on the x3d.loom branch as `bridge/src/webgl2.js`) |
 | `src/bridge/runtime.ts` | the React-free runtime: load any input, trust, lifecycle, backend switch, export, telemetry |
 | `src/bridge/vendor.ts` | lazy Babylon add-ons (loaders, serializers, Inspector); blob URLs in the single file |
 | `src/bridge/formats.ts`, `assets.ts`, `zoo.ts` | sniffing, limits, X3D JSON, ClassicVRML, model import, bundles, the zoo |

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 (19 Dec 2026)
+
+### Added
+- WebGL2 draws what the engine writes only in WGSL: `src/engine/x3d-wgsl-glsl.js` is a typed WGSL to GLSL ES 3.0 translator. All 16 volume zoo scenes now draw their render styles on WebGL2 (they were invisible, then a flat stand-in). 44 distinct engine shaders translate, compile and link (`tests/e2e/webgl2-shaders.spec.ts`, `tests/unit/wgsl-glsl.test.ts`).
+- WebGPU e2e tests in headless Chrome (`tests/e2e/webgpu.spec.ts`), with x3d.loom's canvas stub.
+- Auto mode gives WebGPU a start deadline and falls back to WebGL2 on a fresh canvas (`tests/e2e/fallback.spec.ts`).
+- Concave faces through mapbox earcut, on a face scaled to unit size.
+- Shapes that appear after load (Inline, edited children) join the shadows on the next frame.
+
+### Fixed
+- The root of the NaN camera: a Text with a ScreenFontStyle had no `size`, so every vertex was NaN (now pointSize / 12).
+- A frame that threw still drew but was not counted, so frame-based checks saw a frozen viewer.
+- The Node Zoo sweep now also fails on 404s and Babylon's logged errors.
+- The single-file build's favicon (inlined).
+- Switching backend no longer throws from Babylon's spherical-polynomial getter on a disposed environment texture.
+- SSAO no longer attaches twice (blank `<x3d-babylon ao>`).
+
 ## 1.0.0 (19 Dec 2026)
 
 First release: X3D-Babylon Studio hardened into a standalone viewer, with everything learned on x3d.threejs.

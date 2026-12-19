@@ -147,10 +147,11 @@ test('a scene that throws every frame keeps the viewer alive', async ({ page }) 
     b.updateBillboards = () => { if (n++ < 50) throw new Error('planted fault'); orig(); };
     return b.stats.frames;
   });
-  await page.waitForTimeout(2000);
+  // all 50 planted faults fire however slow the frames are (a loaded CI machine), and frames keep coming after them
+  await expect.poll(() => page.evaluate(() => (window as any).__bridge.body._frameErrors), { timeout: 20_000 }).toBeGreaterThanOrEqual(50);
+  await page.waitForTimeout(500);
   const frames1 = await page.evaluate(() => (window as any).__bridge.body.stats.frames);
   expect(frames1).toBeGreaterThan(frames0 + 5);
-  expect(await page.evaluate(() => (window as any).__bridge.body._frameErrors)).toBeGreaterThanOrEqual(50);
 });
 
 test('Babylon tools: Inspector opens and closes, the profiler reports, the backend switches', async ({ page }) => {
@@ -232,5 +233,35 @@ test('AO, glow and depth of field toggle repeatedly without Babylon errors and k
   expect(r.frames).toBeGreaterThan(0);
   expect(r.ssaoCams).toBe(1);
   expect(bjsErrors).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('a shape added after load (children edited) casts and receives shadows without a rebuild', async ({ page }) => {
+  await boot(page);
+  await page.evaluate(async () => {
+    await (window as any).__x3dStudio.runtime.open({ name: 'late.x3d', xml: `<X3D profile="Full" version="4.0"><Scene>
+      <DirectionalLight direction="-.4 -1 -.3" shadows="true"/>
+      <Transform translation="0 -1 0"><Shape><Appearance><Material/></Appearance><Box size="6 .1 6"/></Shape></Transform>
+      <Switch whichChoice="-1"><Shape DEF="S"><Appearance><Material diffuseColor="1 0 0"/></Appearance><Sphere/></Shape></Switch>
+      <Group DEF="G"/>
+    </Scene></X3D>` });
+  });
+  await page.waitForTimeout(500);
+  const r = await page.evaluate(async () => {
+    const rt = (window as any).__x3dStudio.runtime, b = rt.body;
+    rt.applyAccoutrements({ ...b.accCfg, shadows: true });
+    const gens0 = b._shadowGens.slice(), n0 = b.scene.meshes.length;
+    rt.updateNodeField(rt.world.defs.get('G'), 'children', [rt.world.defs.get('S')]);   // the inspector's own route for an edit
+    await new Promise((res) => setTimeout(res, 600));
+    const sphere = b.scene.meshes.find((m: any) => m.isEnabled() && m.metadata && m.metadata.shape && m.metadata.shape.f.geometry && m.metadata.shape.f.geometry.type === 'Sphere');
+    const list = gens0[0] && gens0[0].getShadowMap().renderList;
+    rt.applyAccoutrements({ ...b.accCfg, exposure: 1.1 });
+    return { n0, n1: b.scene.meshes.length, gens: gens0.length, found: !!sphere, caster: !!(sphere && list && list.includes(sphere)), receives: !!(sphere && sphere.receiveShadows), same: b._shadowGens[0] === gens0[0] };
+  });
+  expect(r.gens).toBeGreaterThan(0);
+  expect(r.found).toBe(true);
+  expect(r.caster).toBe(true);
+  expect(r.receives).toBe(true);
+  expect(r.same).toBe(true);
   expect(errors).toEqual([]);
 });
