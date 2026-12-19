@@ -1,6 +1,6 @@
 {
   "name": "x3d.babylonjs",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A standalone X3D 4.0/4.1 viewer and studio on Babylon.js: WebGPU first with WebGL2 fallback, reads X3D (XML, JSON, ClassicVRML, gzip), glTF, OBJ and STL, with the Babylon Inspector, a GPU profiler, post-FX, WebXR, exports (GLB, glTF, USDZ, 3MF, OBJ, STL) and a Node Zoo.",
   "private": true,
   "type": "module",

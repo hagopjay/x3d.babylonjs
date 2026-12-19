@@ -183,3 +183,112 @@ test('IndexedFaceSet: concave faces are cut right at micrometre scale and a 400-
   expect(r.ms).toBeLessThan(200);
   expect(errors).toEqual([]);
 });
+
+test('PixelTexture rows run bottom first, on a shape and through a TextureProjector (WebGL2)', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  // a 2 x 2 picture whose first row is the bottom: red green / blue white above
+  const PIX = '<PixelTexture DEF="P" image="2 2 3 0xFF0000 0x00FF00 0x0000FF 0xFFFFFF" repeatS="false" repeatT="false"><TextureProperties magnificationFilter="NEAREST_PIXEL" minificationFilter="NEAREST_PIXEL"/></PixelTexture>';
+  const QUAD = '<IndexedFaceSet coordIndex="0 1 2 3 -1"><Coordinate point="-1 -1 0 1 -1 0 1 1 0 -1 1 0"/><TextureCoordinate point="0 0 1 0 1 1 0 1"/></IndexedFaceSet>';
+  const corners = () => page.evaluate(async () => {
+    const b = (window as any).__x3dStudio.runtime.body, B = (window as any).BABYLON;
+    await new Promise((r) => setTimeout(r, 800));
+    const url: string = await B.Tools.CreateScreenshotUsingRenderTargetAsync(b.engine, b.scene.activeCamera, { width: 64, height: 64 });
+    const im = new Image(); im.src = url; await im.decode();
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d')!; g.drawImage(im, 0, 0);
+    const at = (x: number, y: number) => Array.from(g.getImageData(x, y, 1, 1).data.slice(0, 3));
+    return { bottomLeft: at(24, 40), bottomRight: at(40, 40), topLeft: at(24, 24), topRight: at(40, 24) };
+  });
+  const dominant = (p: number[]) => (p[0] > 1.5 * p[1] && p[0] > 1.5 * p[2] ? 'red' : p[1] > 1.5 * p[0] && p[1] > 1.5 * p[2] ? 'green' : p[2] > 1.5 * p[0] && p[2] > 1.5 * p[1] ? 'blue' : p[0] > 120 && p[1] > 120 && p[2] > 120 ? 'white' : 'other');
+  const view = '<Viewpoint position="0 0 2.6" fieldOfView="0.7854"/><NavigationInfo headlight="true"/>';
+
+  await openXml(page, `<X3D profile="Full" version="4.0"><Scene>${view}<Shape><Appearance>${PIX}</Appearance>${QUAD}</Shape></Scene></X3D>`);
+  const a = await corners();
+  expect([a.bottomLeft, a.bottomRight, a.topLeft, a.topRight].map(dominant)).toEqual(['red', 'green', 'blue', 'white']);
+
+  // the same picture projected onto a white quad from where the camera stands (the projector reads texels by row)
+  await openXml(page, `<X3D profile="Full" version="4.0"><Scene>${view}
+    <TextureProjector location="0 0 2.6" direction="0 0 -1" fieldOfView="0.7854">${PIX}</TextureProjector>
+    <Shape><Appearance><Material diffuseColor="1 1 1" ambientIntensity="0"/></Appearance>${QUAD}</Shape></Scene></X3D>`);
+  const p = await corners();
+  expect([p.bottomLeft, p.bottomRight, p.topLeft].map(dominant)).toEqual(['red', 'green', 'blue']);
+  expect(errors).toEqual([]);
+});
+
+test('ComposedShader: the file\'s own GLSL runs on WebGL2, with fields, the binding\'s structs and a fallback', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  const VS = `attribute vec4 x3d_Vertex; attribute vec3 x3d_Normal;
+uniform mat4 x3d_ModelViewMatrix; uniform mat4 x3d_ProjectionMatrix; uniform mat3 x3d_NormalMatrix;
+varying vec3 vN;
+void main() { vN = normalize(x3d_NormalMatrix * x3d_Normal); gl_Position = x3d_ProjectionMatrix * x3d_ModelViewMatrix * x3d_Vertex; }`;
+  // lit by the binding's structs, which the author does not declare (X_ITE declares them for the author)
+  const LIT = `precision mediump float;
+uniform x3d_MaterialParameters x3d_Material;
+uniform x3d_LightSourceParameters x3d_LightSource[x3d_MaxLights];
+uniform int x3d_NumLights;
+varying vec3 vN;
+void main() {
+  vec3 c = x3d_Material.emissiveColor;
+  for (int i = 0; i < x3d_MaxLights; i++) {
+    if (i >= x3d_NumLights) break;
+    vec3 L = x3d_LightSource[i].type == x3d_DirectionalLight ? -x3d_LightSource[i].direction : normalize(x3d_LightSource[i].location);
+    c += x3d_Material.diffuseColor * x3d_LightSource[i].color * x3d_LightSource[i].intensity * max(dot(normalize(vN), L), 0.0);
+  }
+  gl_FragColor = vec4(c, 1.0);
+}`;
+  const part = (t: string, s: string) => `<ShaderPart type="${t}" url='"data:x-shader/x-${t.toLowerCase()},${encodeURIComponent(s)}"'/>`;
+  const scene = (mat: string, shader: string) => `<X3D profile="Full" version="4.0"><Scene><NavigationInfo headlight="false"/><Viewpoint position="0 0 6"/>
+    <DirectionalLight direction="0 0 -1" intensity="1"/>
+    <Shape><Appearance>${mat}${shader}</Appearance><Box size="2 2 2"/></Shape></Scene></X3D>`;
+  const centre = () => page.evaluate(async () => {
+    const b = (window as any).__x3dStudio.runtime.body, B = (window as any).BABYLON;
+    await new Promise((r) => setTimeout(r, 600));
+    const url: string = await B.Tools.CreateScreenshotUsingRenderTargetAsync(b.engine, b.scene.activeCamera, { width: 64, height: 48 });
+    const im = new Image(); im.src = url; await im.decode();
+    const c = document.createElement('canvas'); c.width = 64; c.height = 48; const g = c.getContext('2d')!; g.drawImage(im, 0, 0);
+    const shaderMats = b.scene.meshes.filter((m: any) => m.material && /^glsl-/.test(m.material.name)).length;
+    return { px: Array.from(g.getImageData(32, 24, 1, 1).data.slice(0, 3)) as number[], shaderMats, notes: [...(b.notes || [])].filter((n: string) => /ComposedShader/.test(n)) };
+  });
+
+  // 1. the zoo's ComposedShader: fields drive the colour, and a field set at run time reaches the program
+  await page.evaluate(async () => {
+    const rt = (window as any).__x3dStudio.runtime, res = await fetch('./zoo/ComposedShader.x3d');
+    await rt.open({ name: 'ComposedShader.x3d', xml: await res.text() });
+  });
+  const a = await centre();
+  expect(a.shaderMats).toBe(1);
+  expect(a.px[0]).toBeGreaterThan(a.px[1]); expect(a.px[1]).toBeGreaterThan(a.px[2]);           // tint 1 0.5 0.2
+  await page.evaluate(() => { const rt = (window as any).__x3dStudio.runtime; rt.updateNodeField(rt.world.defs.get('N'), 'tint', [0, 1, 0]); });
+  const a2 = await centre();
+  expect(a2.px[1]).toBeGreaterThan(100); expect(a2.px[0]).toBeLessThan(40);
+
+  // 2. a lit program that uses x3d_Material and x3d_LightSource without declaring their structs
+  await openXml(page, scene('<Material diffuseColor="0 0.8 0"/>', `<ComposedShader DEF="L" language="GLSL">${part('VERTEX', VS)}${part('FRAGMENT', LIT)}</ComposedShader>`));
+  const b = await centre();
+  expect(b.shaderMats).toBe(1);
+  expect(b.notes).toEqual([]);
+  expect(b.px[1]).toBeGreaterThan(80); expect(b.px[0]).toBeLessThan(40); expect(b.px[2]).toBeLessThan(40);
+
+  // 3. a program that does not compile: the shape is drawn with its Material, and a note says why
+  await openXml(page, scene('<Material diffuseColor="0 0 1"/>', `<ComposedShader DEF="X" language="GLSL">${part('VERTEX', VS)}${part('FRAGMENT', 'void main() { gl_FragColor = vec4(oops); }')}</ComposedShader>`));
+  const c = await centre();
+  expect(c.notes.some((n: string) => /did not compile/.test(n))).toBe(true);
+  expect(c.px[2]).toBeGreaterThan(c.px[0]);
+  expect(errors).toEqual([]);
+});
+
+test('reopening a volume scene reuses its shader programs instead of adding new ones', async ({ page }) => {
+  const errors: string[] = [];
+  await boot(page, errors);
+  const keys = await page.evaluate(async () => {
+    const rt = (window as any).__x3dStudio.runtime, B = (window as any).BABYLON, xml = await (await fetch('./zoo/VolumeData.x3d')).text();
+    const count = () => Object.keys(B.ShaderStore.ShadersStoreWGSL).filter((k) => /^vol\w*FragmentShader$/.test(k)).length;
+    const out: number[] = [];
+    for (let i = 0; i < 4; i++) { await rt.open({ name: 'VolumeData.x3d', xml }); await new Promise((r) => setTimeout(r, 300)); out.push(count()); }
+    return out;
+  });
+  expect(keys[0]).toBeGreaterThan(0);
+  expect(keys[3]).toBe(keys[0]);
+  expect(errors).toEqual([]);
+});

@@ -25,7 +25,7 @@ Link to a scene: `?url=https://…/scene.x3d`, `?sample=first-light`, `?zoo=Extr
 
 | | what you get here |
 |---|---|
-| **WebGPU first** | `Babylon → Rendering backend`: Auto (WebGPU when the browser has an adapter, else WebGL2), WebGPU, or WebGL2. Switching rebuilds the engine and reopens the scene in place; the status bar names the backend and GPU. On WebGL2 the engine's WGSL-only shaders (volume rendering styles, wide lines, point sprites, hatching) are translated to GLSL on the fly, so both backends draw the same scene. |
+| **WebGPU first** | `Babylon → Rendering backend`: Auto (WebGPU when the browser has an adapter, else WebGL2), WebGPU, or WebGL2. Switching rebuilds the engine and reopens the scene in place; the status bar names the backend and GPU. On WebGL2 the engine's WGSL-only shaders (volume rendering styles, wide lines, point sprites, hatching) are translated to GLSL on the fly, so both backends draw the same scene. The other way round, an X3D ComposedShader's own GLSL runs as written on WebGL2, with the X3D binding's matrices, material, lights and fields. |
 | **Inspector** | `F12`-style Babylon Inspector v2 over the live scene: every mesh, material, texture, light, pipeline and effect layer, editable. Loaded only when opened. |
 | **Profiler** | `Babylon → Profiler`: GPU frame time, draw calls, active meshes, vertices, frame / render / evaluate phases (EngineInstrumentation + SceneInstrumentation). Shown in the telemetry panel. |
 | **Post-FX** | Babylon's DefaultRenderingPipeline (tone mapping, bloom, FXAA, MSAA, vignette, grain, sharpen, chromatic aberration, **depth of field** with auto focus on the orbit centre), **SSAO2**, **GlowLayer** for emissive materials, HighlightLayer selection outline. |

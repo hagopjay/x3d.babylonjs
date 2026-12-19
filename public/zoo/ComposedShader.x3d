@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<X3D profile="Immersive" version="4.0" xmlns:xsd="http://www.w3.org/2001/XMLSchema-instance" xsd:noNamespaceSchemaLocation="https://www.web3d.org/specifications/x3d-4.0.xsd">
+  <head><component name="Shaders" level="1"/><meta name="title" content="ComposedShader.x3d"/><meta name="description" content="Bridge fixture for ComposedShader: an author GLSL program with X3D binding matrices and two fields, on a box facing the camera"/></head>
+  <Scene>
+    <NavigationInfo type='"EXAMINE" "ANY"' transitionType='"TELEPORT"' headlight="false"/>
+    <Viewpoint position="0 0 6"/>
+    <Shape>
+      <Appearance>
+        <Material diffuseColor="1 0.5 0.2"/>
+        <ComposedShader DEF="N" language="GLSL">
+          <field accessType="inputOutput" type="SFColor" name="tint" value="1 0.5 0.2"/>
+          <field accessType="inputOutput" type="SFFloat" name="gain" value="1"/>
+          <ShaderPart type="VERTEX" url='"data:x-shader/x-vertex,attribute%20vec4%20x3d_Vertex%3B%0Aattribute%20vec3%20x3d_Normal%3B%0Auniform%20mat4%20x3d_ModelViewMatrix%3B%0Auniform%20mat4%20x3d_ProjectionMatrix%3B%0Auniform%20mat3%20x3d_NormalMatrix%3B%0Avarying%20vec3%20vN%3B%0Avoid%20main%28%29%20%7B%0A%20%20vN%20%3D%20normalize%28x3d_NormalMatrix%20%2A%20x3d_Normal%29%3B%0A%20%20gl_Position%20%3D%20x3d_ProjectionMatrix%20%2A%20x3d_ModelViewMatrix%20%2A%20x3d_Vertex%3B%0A%7D"'/>
+          <ShaderPart type="FRAGMENT" url='"data:x-shader/x-fragment,precision%20mediump%20float%3B%0Auniform%20vec3%20tint%3B%0Auniform%20float%20gain%3B%0Avarying%20vec3%20vN%3B%0Avoid%20main%28%29%20%7B%0A%20%20float%20l%20%3D%20max%28dot%28normalize%28vN%29%2C%20vec3%280.0%2C%200.0%2C%201.0%29%29%2C%200.0%29%3B%0A%20%20gl_FragColor%20%3D%20vec4%28tint%20%2A%20gain%20%2A%20l%2C%201.0%29%3B%0A%7D"'/>
+        </ComposedShader>
+      </Appearance>
+      <Box size="2 2 2"/>
+    </Shape>
+  </Scene>
+</X3D>

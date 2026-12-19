@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 (19 Dec 2026)
+
+### Added
+- ComposedShader runs the file's own GLSL on WebGL2: the X3D binding's attributes and matrices, `x3d_Material` and `x3d_LightSource` (declared for the author when missing), fields by their GLSL type, textures, and a fallback to the Material when a program does not compile. New Node Zoo scene `ComposedShader.x3d`.
+- TextureProjector and TextureProjectorParallel on WebGL2 (the projector's material plugin now has a GLSL version).
+
+### Fixed
+- Rebuilding a volume reuses its shader program instead of adding one to Babylon's store each time.
+- Every PixelTexture was drawn upside down (seen on GeoElevationGrid and the projector specs).
+- Engine re-extracted from x3d.loom: all of x3d.loom's scene specs pass on WebGL2 (see the x3d.loom PR for the WebGPU lane).
+
 ## 1.1.0 (19 Dec 2026)
 
 ### Added

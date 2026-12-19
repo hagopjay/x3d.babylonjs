@@ -1,7 +1,7 @@
 {
  "generated": "tools/build-zoo.mjs",
- "loom": "ref: refs/heads/main",
- "count": 203,
+ "loom": "ref: refs/heads/babylon/webgl2-lane",
+ "count": 204,
  "entries": [
   {
    "file": "CADAssembly.x3d",
@@ -1926,6 +1926,19 @@
    "description": "Bridge fixture for Script",
    "source": "babylon",
    "bytes": 1079
+  },
+  {
+   "file": "ComposedShader.x3d",
+   "title": "ComposedShader",
+   "node": "ComposedShader",
+   "component": "Shaders",
+   "level": 1,
+   "status": "base",
+   "scripts": false,
+   "mode": "scene",
+   "description": "Bridge fixture for ComposedShader: an author GLSL program with X3D binding matrices and two fields, on a box facing the camera",
+   "source": "babylon",
+   "bytes": 1908
   },
   {
    "file": "Matrix3VertexAttribute.x3d",
