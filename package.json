@@ -1,0 +1,26 @@
+{
+  "name": "x3d-babylon-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "extract": "node tools/extract-x3d-engine.mjs",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build && cp dist/index.html ../x3d-babylon-studio.html"
+  },
+  "dependencies": {
+    "babylonjs": "9.32.0",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.5.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vite-plugin-singlefile": "^2.1.0"
+  }
+}
