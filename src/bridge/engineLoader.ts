@@ -15,6 +15,9 @@ import { expandExternProtos } from './externproto';
 
 const G = globalThis as any;
 
+// .glb/.gltf Inline files: the engine asks for Babylon's glTF loader the first time it meets one.
+G.X3DLoaders ??= () => import('./vendor').then((v) => v.loadVendor('loaders'));
+
 // ClassicVRML anywhere the engine parses (the main file, Inline, SAI createX3DFromString): rewritten to XML first.
 if (G.__R && !G.__R.parseX3D.__vrml) {
   const parse0 = G.__R.parseX3D;

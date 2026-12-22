@@ -1736,7 +1736,14 @@ BR.audio = {
   ctx() {
     if (BR.audio._c !== undefined) return BR.audio._c;
     try { BR.audio._c = typeof AudioContext !== 'undefined' ? new AudioContext() : null; } catch (e) { BR.audio._c = null; }
+    BR.audio.unlock(BR.audio._c);
     return BR.audio._c;
+  },
+  /* a browser keeps the context suspended until the visitor does something: resume on the first click, tap or key (and again if it is suspended later) */
+  unlock(c) {
+    if (!c || !c.resume || typeof document === 'undefined' || !document.addEventListener) return;
+    const go = () => { if (c.state === 'suspended') c.resume().catch(() => {}); };
+    for (const k of ['pointerdown', 'keydown', 'touchend']) document.addEventListener(k, go, true);
   },
 };
 
@@ -1975,6 +1982,47 @@ BR.node('ArcClose2D', {
   },
   changed(body, n, field) { if (field === 'radius' || field === 'startAngle' || field === 'endAngle' || field === 'closureType') body.regeo(n); },
 });
+
+/* AudioClip (Sound level 1), shared by the Babylon and the three.js bodies: it has no engine code. Who places it in space is the body's Sound node
+   (x3d.threejs/bridge/src/nodes/Sound.js, x3d.webgpu/bridge/src/body-sound.js). */
+{
+  const BR = R.bridge;
+  /* AudioClip: the first url that decodes is held as an AudioBuffer and played by a buffer source from startTime to stopTime (the clock is BR.td, the one the other sound sources use), again
+     and again with loop, at pitch times the recorded speed; duration_changed is the length in seconds (-1 until it is known). gain is the source's level (X3D 4.0). */
+  BR.node('AudioClip', {
+    extend: { AudioClip: { enabled: ['SFBool', IO, true], gain: ['SFFloat', IO, 1], pauseTime: ['SFTime', IO, 0], resumeTime: ['SFTime', IO, 0], isPaused: ['SFBool', OUT, false], elapsedTime: ['SFTime', OUT, 0],
+                           duration_changed: ['SFTime', OUT, -1], load: ['SFBool', IO, true] } },
+    init: BR.snd.init, receive: BR.snd.receive,
+    tick(n, now) {
+      let what = BR.td.tick(n, now); const au = n._au, C = BR.clip; if (!au) return; const st = BR.td.state(n);
+      if (!what && BR.clip.autostart(n, st)) { st.auto = true; st.t0 = now; st.pausedAcc = 0; BR.fire(n, 'isActive', true); BR.fire(n, 'elapsedTime', 0); what = 'start'; }
+      if (what === 'start') { st.pos = 0; C.play(n, 0); } else if (what === 'pause') { st.pos = C.pos(n); C.halt(n); } else if (what === 'resume') C.play(n, st.pos || 0); else if (what === 'stop') C.halt(n);
+      else if (n.f.isActive && n._ended) { n._ended = false; BR.td.end(n, now); C.halt(n); }
+    },
+  });
+  BR.clip = {
+    /* 19775-1 8.2: a looping clip whose startTime and stopTime are left at 0 is active from the moment the world loads, once. BR.td only starts on a startTime above 0. */
+    autostart: (n, st) => { const f = n.f; return !f.isActive && !st.auto && f.enabled !== false && !!f.loop && f.startTime <= 0 && f.stopTime <= 0 && !!(f.url && f.url.length); },
+    async load(n) {
+      const au = n._au, urls = (n.f.url || []).slice(), key = JSON.stringify(urls); if (!au || au._url === key) return; au._url = key; let b = null;
+      for (const u of urls) { try { const r = await fetch(BR.resolveUrl(u)); b = await au.c.decodeAudioData(await r.arrayBuffer()); break; } catch (e) { /* the next url */ } }
+      if (au._url !== key) return;   // the url changed while this one was loading
+      au.buf = b; BR.fire(n, 'duration_changed', b ? b.duration : -1); if (b && n.f.isActive && !au.src) BR.clip.play(n, 0);
+    },
+    play(n, at) {
+      const au = n._au, f = n.f; if (!au) return; BR.clip.halt(n); if (!au.buf) return;
+      const s = au.c.createBufferSource(), rate = f.pitch > 0 ? f.pitch : 1; s.buffer = au.buf; s.loop = !!f.loop; s.playbackRate.value = rate; s.connect(au.out);
+      s.onended = () => { if (au.src === s) { au.src = null; n._ended = true; } };
+      au.t0 = au.c.currentTime - at / rate; au.src = s; s.start(0, at % au.buf.duration);
+    },
+    halt(n) { const au = n._au; if (au && au.src) { const s = au.src; au.src = null; s.onended = null; try { s.stop(); s.disconnect(); } catch (e) { /* not started */ } } },
+    pos: (n) => { const au = n._au; return au && au.src ? (au.c.currentTime - au.t0) * (n.f.pitch > 0 ? n.f.pitch : 1) : 0; },
+  };
+  BR.snd.types.AudioClip = {
+    source: true,
+    apply(n) { const au = n._au, f = n.f; if (!au) return; au.out.gain.value = f.gain; if (f.load !== false) BR.clip.load(n); if (au.src) { au.src.playbackRate.value = f.pitch > 0 ? f.pitch : 1; au.src.loop = !!f.loop; } },
+  };
+}
 
 /* AudioDestination (Sound level 2): AudioDestination node represents the final audio destination and is what user ultimately hears, typically from the speakers of user device.
    Field table generated from X3DUOM 4.0 by driver.py scaffold; the behaviour below is hand written. */
@@ -12466,6 +12514,185 @@ R.bridge.winding = (mesh) => {   // +1 when the first triangles run counter-cloc
     if (t && !had && texNode.type === 'ImageTexture' && t.onLoadObservable) t.onLoadObservable.addOnce(() => { const z = t.getSize(); if (z.width < 16 && z.height < 16) t.updateSamplingMode(BABYLON.Texture.NEAREST_SAMPLINGMODE); });
     return t;
   };
+}
+
+/* Inline for the Babylon body (the port of buildInline/loadInline in x3d.threejs/bridge/src/body-three.js). An .x3d file is parsed by the SAI shim and its roots are built under the Inline's
+   TransformNode; a .glb or .gltf file is read by Babylon's glTF loader, one AssetContainer per url, instantiated under the node. The loader is not part of the core build: a page that has it
+   loaded needs nothing, another sets window.X3DLoaders = () => Promise that loads babylonjs.loaders. load FALSE or a url change unloads; urls are tried in order.
+   While glTF files are on the way the body draws a few frames a second only: the loader finishes textures and materials through the render loop, and a full-rate loop starves it.
+   Gaps: a TouchSensor does not pick glTF meshes, glTF animations are not played, lights and textures of an inline .x3d behave as in the three.js body. */
+{
+  const GLTF = /\.(glb|gltf)(\?|#|$)/i;
+  const P = Body.prototype;
+  const _build = P.build;
+  P.build = function (n, parent, chain) {
+    if (!n || n.type !== 'Inline') return _build.call(this, n, parent, chain);
+    const tn = new BABYLON.TransformNode(n.def || 'Inline', this.scene); tn.parent = parent;
+    const r = { node: n, tn, kids: [], chain: [n, ...chain], loaded: false, gen: 0 }; (this.inlines ||= new Set()).add(r); this.rec.set(n.id, r);
+    if (n.f.visible === false) tn.setEnabled(false);
+    if (n.f.load !== false) this.loadInline(n, r);
+    return r;
+  };
+  P.gltfContainer = function (url) {
+    const cache = (this._gltf ||= new Map()); let p = cache.get(url);
+    if (p) return p;
+    p = (async () => {
+      const ready = () => BABYLON.SceneLoader.IsPluginForExtensionAvailable('.glb');
+      if (!ready() && window.X3DLoaders) await window.X3DLoaders();
+      if (!ready()) throw new Error('the glTF loader is not on the page (babylonjs.loaders, or window.X3DLoaders)');
+      const i = url.lastIndexOf('/'), plain = !/^(blob|data):/.test(url);
+      const ext = /\.gltf(\?|#|$)/i.test(url) ? '.gltf' : '.glb';
+      return BABYLON.SceneLoader.LoadAssetContainerAsync(plain ? url.slice(0, i + 1) : '', plain ? url.slice(i + 1) : url, this.scene, undefined, ext);
+    })();
+    cache.set(url, p); p.catch(() => cache.delete(url));
+    return p;
+  };
+  P.loadInline = async function (n, r) {
+    if (r.dead || r.loaded || r.loading) return; const urls = n.f.url || []; if (!urls.length) return;
+    if (r.chain.filter((x) => x.type === 'Inline').length > 8) { this.note('Inline ' + (n.def || '') + ': nested more than 8 deep, not loaded'); return; }
+    if ((this.inlineLoads = (this.inlineLoads || 0) + 1) > 512) { this.note('Inline: more than 512 loads in one world, ' + (n.def || '') + ' not loaded'); return; }
+    const world0 = this.world; r.loading = true; const my = ++r.gen, stale = () => r.dead || r.gen !== my || n.f.load === false || this.world !== world0, errs = [];
+    try {
+      for (const u of urls) {
+        try {
+          const url = this.resolve(u, n.base || this.baseUrl);
+          if (r.chain.some((x) => x !== n && x.type === 'Inline' && x._inlineUrl === url)) throw new Error('the file includes itself');
+          n._inlineUrl = url;
+          if (GLTF.test(url) || GLTF.test(u)) {
+            this._gltfPending = (this._gltfPending || 0) + 1;
+            try {
+              const c = await this.gltfContainer(url); if (stale()) return;
+              r.gltf = c.instantiateModelsToScene((name) => name, false);
+              for (const root of r.gltf.rootNodes) { root.parent = r.tn; for (const m of [root, ...root.getChildMeshes()]) { m.isPickable = false; if (m.getTotalVertices && m.getTotalVertices() > 0 && !m.isAnInstance) m.receiveShadows = true; } }
+            } finally { this._gltfPending--; }
+          } else {
+            const res = await fetch(url); if (!res.ok) throw new Error(res.status + ' for ' + url);
+            let bytes = new Uint8Array(await res.arrayBuffer()); if (bytes.length > 32e6) throw new Error('the file is larger than 32000000 bytes');
+            if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+              const rd = new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).body.getReader(), parts = []; let total = 0;
+              for (;;) { const { done, value } = await rd.read(); if (done) break; total += value.length; if (total > 128e6) { rd.cancel(); throw new Error('the unzipped file is larger than 128000000 bytes'); } parts.push(value); }
+              bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+            }
+            const text = new TextDecoder().decode(bytes); if (stale()) return;
+            const sc = await X3DSAI.B.createX3DFromString(text, url); if (stale()) { this.releaseWorld(sc._world); return; }
+            r.world = sc._world;
+            const lights = (this.lightNodes || []).length;
+            try { for (const root of r.world.children) r.kids.push(this.build(root, r.tn, r.chain)); } catch (e) { this.unloadInline(r, true); throw e; }
+            if ((this.lightNodes || []).length !== lights) this.buildLights();
+          }
+          r.loaded = true; this.applyClip(); return;
+        } catch (e) { errs.push(String((e && e.message) || e)); }
+      }
+      this.note('Inline ' + (n.def || '') + ' did not load: ' + errs.join(' | '));
+    } finally { if (r.gen === my) r.loading = false; }
+  };
+  /* what the parse of an inline file added to the page is taken off again: its TimeSensors and its DEFs */
+  P.releaseWorld = function (world) {
+    if (!world) return; const set = new Set(world.nodes); this.timeSensors = (this.timeSensors || []).filter((t) => !set.has(t));
+    const cur = X3DSAI.B.currentScene; if (cur && cur._world && cur._world !== world) for (const [k, v] of world.defs) if (cur._world.defs.get(k) === v) cur._world.defs.delete(k);
+  };
+  const dropContent = (body, r) => {
+    for (const k of r.kids) body.disposeRec(k); r.kids = [];
+    if (r.gltf) { for (const g of r.gltf.animationGroups) g.dispose(); for (const s of r.gltf.skeletons) s.dispose(); for (const root of r.gltf.rootNodes) root.dispose(false, false); r.gltf = null; }
+    if (r.world) { body.releaseWorld(r.world); r.world = null; }
+  };
+  P.unloadInline = function (r, keepGen) { if (!keepGen) r.gen++; dropContent(this, r); r.loaded = false; r.loading = false; };
+  const _disposeRec = P.disposeRec;
+  P.disposeRec = function (k) {
+    if (k && k.node && k.node.type === 'Inline') { k.dead = true; dropContent(this, k); if (this.inlines) this.inlines.delete(k); }
+    return _disposeRec.call(this, k);
+  };
+  const _changed = P.changed;
+  P.changed = function (node, field) {
+    if (node.type !== 'Inline') return _changed.call(this, node, field);
+    for (const r of this.inlines || []) {   // every use of the node (DEF and USE) answers
+      if (r.node !== node || r.dead) continue;
+      if (field === 'load') { if (node.f.load !== false) this.loadInline(node, r); else this.unloadInline(r); }
+      else if (field === 'url') { this.unloadInline(r); if (node.f.load !== false) this.loadInline(node, r); }
+      else if (field === 'visible') r.tn.setEnabled(node.f.visible !== false);
+    }
+    return undefined;
+  };
+  const _clearWorld = P.clearWorld;
+  P.clearWorld = function () {
+    for (const r of this.inlines || []) { r.dead = true; r.gen++; r.world = null; r.gltf = null; } this.inlines = new Set(); this.inlineLoads = 0;
+    const out = _clearWorld.call(this);
+    for (const p of (this._gltf || new Map()).values()) p.then((c) => c.dispose(), () => {}); this._gltf = new Map();
+    return out;
+  };
+  const _frame = P.frame;
+  P.frame = function () {
+    if (this._gltfPending > 0 && !this.frameWaiters?.length) { const now = performance.now(); if (now - (this._gltfDrawn || 0) < 150) return undefined; this._gltfDrawn = now; }
+    return _frame.call(this);
+  };
+}
+
+/* Sound (Sound level 1) for the Babylon body: the port of x3d.threejs/bridge/src/nodes/Sound.js, which reads X_ITE 16.6.0. Same graph (in -> splitter -> four gains -> merger -> out, or one
+   stereo gain with spatialize FALSE), same two ellipsoids for the loudness and the same pan law; only the matrices differ (Babylon multiplies row vectors, so products read left to right).
+   The clip itself is src/nodes/AudioClip.js. */
+{
+  const BR = R.bridge, k = BR.snd.clamp, B3 = () => BABYLON.Vector3, V3 = (a) => new (B3())(a[0], a[1], a[2]);
+  BR.node('Sound', {
+    extend: { Sound: { enabled: ['SFBool', IO, true], description: ['SFString', IO, ''], children: ['MFNode', IO, []] } },
+    init: BR.snd.init, receive: BR.snd.receive,
+    build(body, n, parent) { BR.snd.space.anchor(body, n, parent); return null; },
+  });
+  /* the rotation that takes +Z to direction d */
+  const aim = (d) => { const q = new BABYLON.Quaternion(); if (d.lengthSquared() > 0) BABYLON.Quaternion.FromUnitVectorsToRef(new (B3())(0, 0, 1), d.normalize(), q); return q; };
+  const S0 = (BR.snd.types.Sound = {
+    own: true,
+    make(c, n) {
+      const g = (v) => { const x = c.createGain(); x.gain.value = v; return x; };
+      const S = (n._snd = { stereo: g(0), split: c.createChannelSplitter(2), fl: g(0), fr: g(0), bl: g(0), br: g(0), merge: c.createChannelMerger(2), gain: 0, pan: 0.5, rot: 0 });
+      S.split.connect(S.fl, 0); S.split.connect(S.fr, 1); S.split.connect(S.br, 0); S.split.connect(S.bl, 1);
+      S.fl.connect(S.merge, 0, 0); S.fr.connect(S.merge, 0, 1); S.bl.connect(S.merge, 0, 0); S.br.connect(S.merge, 0, 1);
+      return S.merge;
+    },
+    apply(n) {
+      const au = n._au, f = n.f, S = n._snd, off = (a, b) => { try { a.disconnect(b); } catch (e) { /* it was not connected */ } }; if (!au || !S) return;
+      if (!au._set) { au._set = true; au.in.channelCount = 2; au.in.channelCountMode = 'explicit'; au.in.channelInterpretation = 'speakers'; S.stereo.connect(au.out); S.merge.connect(au.out); }
+      au.in.gain.value = k(f.intensity, 0, 1);
+      off(au.in, S.split); off(au.in, S.stereo); au.in.connect(f.spatialize === false ? S.stereo : S.split);
+      const on = f.enabled !== false; au.out.gain.value = on ? 1 : 0; off(au.out, au.c.destination); if (on) au.out.connect(au.c.destination);
+      S0.source(n);
+    },
+    source(n) {
+      const au = n._au, s = n.f.source && n.f.source._au ? n.f.source : null; if (!au || au._srcN === s) return;
+      if (au._srcN && au._srcN._au) { try { au._srcN._au.out.disconnect(au.in); } catch (e) { /* it was not connected */ } }
+      au._srcN = s; if (s) s._au.out.connect(au.in);
+    },
+    ellipsoid(M, f, back, front) {
+      const loc = V3(f.location), at = (v, m) => B3().TransformCoordinates(v, m);
+      if (back === 0 || front === 0) return { distance: 1, p: at(loc, M) };
+      const a = (back + front) / 2, e = a - back, b = Math.sqrt(a * a - e * e), Mx = BABYLON.Matrix;
+      const R4 = new Mx(); aim(V3(f.direction)).toRotationMatrix(R4);
+      const sm = Mx.Scaling(b, b, a).multiply(Mx.Translation(0, 0, e)).multiply(R4).multiply(Mx.Translation(loc.x, loc.y, loc.z)).multiply(M);
+      const inv = sm.clone().invert(), viewer = at(B3().Zero(), inv), nrm = new (B3())(0, 0, -e / a).subtract(viewer).normalize();
+      const bq = 2 * B3().Dot(viewer, nrm), core = bq * bq - 4 * (viewer.lengthSquared() - 1), t = core >= 0 ? Math.min((-bq + Math.sqrt(core)) / 2, (-bq - Math.sqrt(core)) / 2) : 0;
+      return { distance: viewer.length(), p: at(viewer.add(nrm.scale(t)), sm) };
+    },
+    pan(M, f) {
+      if (f.spatialize === false) return { pan: 0.5, rotation: 0 };
+      const d = V3(f.direction), ok = d.lengthSquared() > 0; if (ok) d.normalize();
+      let x;
+      if (ok && Math.abs(d.y) < 1) x = B3().Cross(B3().Up(), d).normalize();
+      else { const R4 = new BABYLON.Matrix(); aim(d.clone()).toRotationMatrix(R4); x = B3().TransformNormal(new (B3())(1, 0, 0), R4); }
+      const L = B3().TransformCoordinates(V3(f.location), M).normalize(); x = B3().TransformNormal(x, M).normalize();
+      return { pan: 1 - Math.acos(k(L.x, -1, 1)) / Math.PI, rotation: Math.acos(k(x.x, -1, 1)) / Math.PI };
+    },
+    place(n) {
+      const S = n._snd, f = n.f, a = n._anchor, cam = R.bridge.body && R.bridge.body.scene.activeCamera; if (!S || !a || !cam) return; S0.source(n);
+      const M = a.computeWorldMatrix(true).multiply(cam.getViewMatrix());
+      const max = S0.ellipsoid(M, f, Math.max(f.maxBack, 0), Math.max(f.maxFront, 0)); let g = 0, pan = 0.5, rot = 0;
+      if (max.distance < 1) {
+        const min = S0.ellipsoid(M, f, Math.max(f.minBack, 0), Math.max(f.minFront, 0)), pr = S0.pan(M, f); pan = pr.pan; rot = pr.rotation;
+        g = min.distance < 1 ? 1 : Math.min(max.p.length() / B3().Distance(max.p, min.p), 1);
+      }
+      const pl = 1 - pan * pan, pr = 1 - (1 - pan) * (1 - pan);
+      S.stereo.gain.value = g; S.fl.gain.value = g * (1 - rot) * pl; S.fr.gain.value = g * (1 - rot) * pr; S.bl.gain.value = g * rot * pl; S.br.gain.value = g * rot * pr;
+      S.gain = g; S.pan = pan; S.rot = rot;
+    },
+  });
 }
 
 /* ComposedShader in GLSL, run as written on a WebGL2 engine (Shaders component, X3D 19775-1 Annex: OpenGL shading language binding).

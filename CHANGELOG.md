@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `Inline` (`.x3d` and `.glb` / `.gltf`), `Sound` and `AudioClip` (x3d.loom Babylon bridge).
+- A looping `AudioClip` with no `startTime` starts at load, and audio resumes on the first click, tap or key.
+- The embed loads the glTF loader from `vendor/` next to `x3d-babylon.js`.
+
 ## 1.3.0 (19 Dec 2026)
 
 ### Added
