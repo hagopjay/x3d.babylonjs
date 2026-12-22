@@ -4,5 +4,6 @@ import * as BABYLON_NS from 'babylonjs';
 
 const G = globalThis as any;
 if (!G.BABYLON) G.BABYLON = (BABYLON_NS as any).default ?? BABYLON_NS;
+G.X3D_VENDOR_BASE ??= import.meta.url.replace(/[^/]*$/, ''); // vendor/ (the glTF loader) sits next to this file
 const ready = import('./x3d-babylon');
 export default ready;

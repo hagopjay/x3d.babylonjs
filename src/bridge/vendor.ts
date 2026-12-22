@@ -40,7 +40,8 @@ async function loadFile(file: string): Promise<void> {
       const url = URL.createObjectURL(new Blob([files[file]], { type: 'text/javascript' }));
       try { await addScript(url); } finally { URL.revokeObjectURL(url); }
     } else {
-      await addScript(BASE + 'vendor/' + file);
+      // <x3d-babylon> sets X3D_VENDOR_BASE to its own folder, so vendor/ is found next to the script and not next to the page
+      await addScript((G.X3D_VENDOR_BASE || BASE) + 'vendor/' + file);
     }
   })();
   done.set(file, p);
