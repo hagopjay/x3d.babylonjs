@@ -252,7 +252,8 @@ test('a shape added after load (children edited) casts and receives shadows with
     rt.applyAccoutrements({ ...b.accCfg, shadows: true });
     const gens0 = b._shadowGens.slice(), n0 = b.scene.meshes.length;
     rt.updateNodeField(rt.world.defs.get('G'), 'children', [rt.world.defs.get('S')]);   // the inspector's own route for an edit
-    await new Promise((res) => setTimeout(res, 600));
+    // a late mesh joins the shadows at the start of a frame: wait for frames, not time (a slow CI machine may draw none in 600 ms)
+    for (const f0 = b.stats.frames; b.stats.frames < f0 + 3;) await new Promise((res) => setTimeout(res, 50));
     const sphere = b.scene.meshes.find((m: any) => m.isEnabled() && m.metadata && m.metadata.shape && m.metadata.shape.f.geometry && m.metadata.shape.f.geometry.type === 'Sphere');
     const list = gens0[0] && gens0[0].getShadowMap().renderList;
     rt.applyAccoutrements({ ...b.accCfg, exposure: 1.1 });

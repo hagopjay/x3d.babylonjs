@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- Tone mapping (`neutral`, `aces`, `standard`) was silently switched off whenever the post-process pipeline was on. It now applies, so scenes look darker and less washed out than before.
+- A `Background` sky keeps its authored colour under the post-process pipeline instead of being gamma encoded twice.
+
 ### Added
 - `Inline` (`.x3d` and `.glb` / `.gltf`), `Sound` and `AudioClip` (x3d.loom Babylon bridge).
 - A looping `AudioClip` with no `startTime` starts at load, and audio resumes on the first click, tap or key.

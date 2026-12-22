@@ -8636,7 +8636,11 @@ BR.node('TextureBackground', {
     const dome = BR.bg.dome(f), mesh = new BABYLON.Mesh((n.def || 'TextureBackground') + '-sky', sc), vd = new BABYLON.VertexData();
     vd.positions = dome.positions; vd.colors = dome.colors; vd.indices = dome.indices; vd.applyToMesh(mesh, false);
     const raw = () => { const c = new BABYLON.ImageProcessingConfiguration(); c.isEnabled = false; return c; };   // the colours are shown as authored: no tone map, no exposure
-    const mat = new BABYLON.StandardMaterial('bg-sky', sc); mat.imageProcessingConfiguration = raw();
+    const mat = new BABYLON.StandardMaterial('bg-sky', sc), own = raw(); mat.imageProcessingConfiguration = own;
+    /* A viewer that tone maps in a post process (DefaultRenderingPipeline) expects linear colour from every material: the sky then takes the scene's
+       configuration, as other materials do. Keeping its own would gamma encode it twice and wash it out. The pipeline can come and go, so look each frame. */
+    const sync = () => { const c = sc.imageProcessingConfiguration, want = c.applyByPostProcess ? c : own; if (mat.imageProcessingConfiguration !== want) { mat.imageProcessingConfiguration = want; mat.markAsDirty(BABYLON.Material.AllDirtyFlag); } };
+    const watch = sc.onBeforeRenderObservable.add(sync); mat.onDisposeObservable.add(() => sc.onBeforeRenderObservable.remove(watch));
     mat.disableLighting = true; mat.emissiveColor.set(1, 1, 1); mat.diffuseColor.set(0, 0, 0); mat.specularColor.set(0, 0, 0); mat.backFaceCulling = false; mat.fogEnabled = false;
     mesh.material = mat; mesh.useVertexColors = true; mesh.hasVertexAlpha = false; out.push(mesh);
     for (const [fld, c] of Object.entries(FACES)) {

@@ -1540,7 +1540,6 @@
       ip.vignetteEnabled = !!cfg.vignette;
       ip.vignetteWeight = cfg.vignetteWeight ?? 1.4;
       ip.vignetteStretch = 0.25;
-      sc.imageProcessingConfiguration.toneMappingEnabled = false;
     } else {
       this.setTone(cfg.tone || 'neutral');
       sc.imageProcessingConfiguration.exposure = cfg.exposure ?? 1.0;

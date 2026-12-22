@@ -1,7 +1,7 @@
 {
  "generated": "tools/build-zoo.mjs",
- "loom": "ref: refs/heads/babylon/webgl2-lane",
- "count": 204,
+ "loom": "ref: refs/heads/fix/babylon-sky-postprocess",
+ "count": 205,
  "entries": [
   {
    "file": "CADAssembly.x3d",
@@ -2251,6 +2251,19 @@
    "description": "Bridge fixture for PeriodicWave: waveform terms for an oscillator",
    "source": "babylon",
    "bytes": 648
+  },
+  {
+   "file": "Sound.x3d",
+   "title": "Sound",
+   "node": "Sound",
+   "component": "Sound",
+   "level": 1,
+   "status": "base",
+   "scripts": false,
+   "mode": "scene",
+   "description": "three.js bridge fixture for Sound: loudness between the two ellipsoids, pan, intensity, an unspatialized sound and an AudioClip source",
+   "source": "babylon",
+   "bytes": 3843
   },
   {
    "file": "SpatialSound.x3d",
