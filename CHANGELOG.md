@@ -5,6 +5,14 @@
 ### Fixed
 - Tone mapping (`neutral`, `aces`, `standard`) was silently switched off whenever the post-process pipeline was on. It now applies, so scenes look darker and less washed out than before.
 - A `Background` sky keeps its authored colour under the post-process pipeline instead of being gamma encoded twice.
+- Seven departures from ISO/IEC 19775-1, found by drawing two files that mean the same scene and comparing the pictures (hardening section 20, `tests/e2e/laws.spec.ts`):
+  - `Transform`: a scale along tilted axes (`scaleOrientation`) lost its shear and came out as a plain, wrong scale (10.4.4).
+  - `LOD` was skipped, with everything in it. Its level now follows the distance to its center (23.4.3).
+  - `TriangleStripSet` drew nothing (11.4.13).
+  - `TextureTransform`: `translation` and `center` did nothing, and the factors acted in another order than the standard gives (18.4.8).
+  - `IndexedFaceSet`: `colorIndex` and `normalIndex` were ignored with one colour or normal per face (13.3.6).
+  - `Cylinder` ignored `top`, `bottom` and `side` (13.3.3).
+  - A lamp with `global` FALSE in a group without shapes lit the whole world (17.2.1).
 
 ### Added
 - `Inline` (`.x3d` and `.glb` / `.gltf`), `Sound` and `AudioClip` (x3d.loom Babylon bridge).
