@@ -13,6 +13,7 @@
   - `IndexedFaceSet`: `colorIndex` and `normalIndex` were ignored with one colour or normal per face (13.3.6).
   - `Cylinder` ignored `top`, `bottom` and `side` (13.3.3).
   - A lamp with `global` FALSE in a group without shapes lit the whole world (17.2.1).
+- A `UNIT` statement for angles is applied: rotations, fields of view and other angles are read in the declared unit (4.3.6). Other units are still only reported.
 
 ### Added
 - `Inline` (`.x3d` and `.glb` / `.gltf`), `Sound` and `AudioClip` (x3d.loom Babylon bridge).

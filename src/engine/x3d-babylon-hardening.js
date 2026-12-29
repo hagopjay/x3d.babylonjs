@@ -42,6 +42,7 @@
 //        zero for a 2D coordinate), and the factors stood in another order than 18.4.8 gives.
 //     e. Cylinder ignored top, bottom and side.
 //     f. A lamp with global FALSE in a group without shapes lit the whole world: an empty includedOnlyMeshes means "all".
+// 21. UNIT statements for angles, which the reader reported and did not apply.
 
 (function (G) {
   const B = G.BABYLON;
@@ -1017,5 +1018,40 @@ void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
       };
       BR.light.scope.__x3d = true;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 21. UNIT category='angle' (19775-1 4.3.6): the file is read with its angles in radians
+  // ---------------------------------------------------------------------------
+  {
+    const ANGLES = new Set(['creaseAngle', 'beamWidth', 'cutOffAngle', 'startAngle', 'endAngle', 'minAngle', 'maxAngle', 'axis1Angle', 'axis2Angle', 'axis3Angle', 'diskAngle', 'skyAngle', 'groundAngle', 'coneInnerAngle', 'coneOuterAngle']);
+    const kind = (node, field) => {   // 'all' numbers are angles, every 'fourth' one is, or none
+      const d = R.DEFS[node] && R.DEFS[node][field], t = d && d[0];
+      if (t === 'SFRotation' || t === 'MFRotation') return 'fourth';
+      if (ANGLES.has(field) || (field === 'fieldOfView' && !/^Ortho|^TextureProjectorParallel$/.test(node)) || (field === 'rotation' && node === 'TextureTransform')
+        || (field === 'offset' && node === 'CylinderSensor') || (field === 'angle' && node === 'ConeEmitter')) return 'all';
+      return null;
+    };
+    const toRadians = (text) => {
+      if (typeof text !== 'string' || !/<unit\b/.test(text)) return text;
+      const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.getElementsByTagName('parsererror').length) return text;
+      const unit = [...doc.getElementsByTagName('unit')].find((u) => u.getAttribute('category') === 'angle'), k = unit ? Number(unit.getAttribute('conversionFactor')) : 1;
+      if (!(k > 0) || k === 1) return text;
+      const scale = (e, name, how) => {
+        const v = e.getAttribute(name); if (!how || !v || !v.trim()) return;
+        e.setAttribute(name, v.trim().split(/[\s,]+/).map((x, i) => (how === 'all' || i % 4 === 3 ? String(Number(x) * k) : x)).join(' '));
+      };
+      const rotations = new Set();   // "prototype field" pairs that hold rotations
+      for (const p of doc.querySelectorAll('ProtoDeclare > ProtoInterface > field, ExternProtoDeclare > field')) {
+        if (!/^[SM]FRotation$/.test(p.getAttribute('type'))) continue;
+        const proto = p.closest('ProtoDeclare, ExternProtoDeclare'); rotations.add(proto.getAttribute('name') + ' ' + p.getAttribute('name')); scale(p, 'value', 'fourth');
+      }
+      for (const v of doc.getElementsByTagName('fieldValue')) if (v.parentElement && rotations.has(v.parentElement.getAttribute('name') + ' ' + v.getAttribute('name'))) scale(v, 'value', 'fourth');
+      for (const e of doc.getElementsByTagName('*')) if (R.DEFS[e.nodeName]) for (const a of [...e.attributes]) scale(e, a.name, kind(e.nodeName, a.name));
+      unit.setAttribute('conversionFactor', '1');
+      return new XMLSerializer().serializeToString(doc);
+    };
+    const parse = R.parseX3D;
+    R.parseX3D = Object.assign(function (text) { return parse.call(this, toRadians(text)); }, parse);
   }
 })(typeof window !== 'undefined' ? window : globalThis);
