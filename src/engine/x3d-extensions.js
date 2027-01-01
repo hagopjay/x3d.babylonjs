@@ -765,7 +765,7 @@
           const c = face[k];
           pos.push(P[c[0] * 3], P[c[0] * 3 + 1], P[c[0] * 3 + 2]);
           if (Nvec) {
-            const ni = f.normalPerVertex !== false ? c[3] : fi;
+            const ni = f.normalPerVertex !== false ? c[3] : (f.normalIndex && f.normalIndex.length ? f.normalIndex[fi] : fi);
             nrm.push(Nvec[ni * 3] || 0, Nvec[ni * 3 + 1] || 0, Nvec[ni * 3 + 2] || 1);
           } else if ((f.creaseAngle || 0) > 0) {
             let sx = 0, sy = 0, sz = 0;
@@ -780,7 +780,7 @@
           }
           if (TC) { const ti = c[1]; uv.push(TC[ti * 2] || 0, TC[ti * 2 + 1] || 0); }
           if (C) {
-            const cci = f.colorPerVertex !== false ? c[2] : fi;
+            const cci = f.colorPerVertex !== false ? c[2] : (f.colorIndex && f.colorIndex.length ? f.colorIndex[fi] : fi);   // one index per face (19775-1 13.3.6)
             if (isRGBA) {
               const e = Array.isArray(C[cci]) ? C[cci] : [C[cci * 4], C[cci * 4 + 1], C[cci * 4 + 2], C[cci * 4 + 3]];
               col.push(e[0] ?? 1, e[1] ?? 1, e[2] ?? 1); colA.push(e[3] ?? 1);

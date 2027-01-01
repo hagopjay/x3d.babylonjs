@@ -3,8 +3,23 @@
 ## Unreleased
 
 ### Fixed
+- What a scene does over time, found by playing two scenes that must play the same (`tests/unit/behaviour.test.ts`, `tests/e2e/behaviour.spec.ts`). The repairs are made in x3d.loom and extracted here:
+  - `TimeSensor`: an input is answered in the same timestamp; `cycleTime` is the moment the cycle began; a new `cycleInterval` keeps the place in the cycle; `loop` FALSE ends with the current cycle (8.2.4, 8.4.1).
+  - The same `ROUTE` written twice is one (4.4.8.2).
+  - `IntegerSequencer` has `next` and `previous`; a damper with `tau` 0 passes the value on at once; a list of vectors can enter any field of its type.
+  - `ProximitySensor` works.
+  - `TouchSensor`: `isActive` is TRUE from the press to the release, and `touchTime` goes out at the release (20.4.4).
 - Tone mapping (`neutral`, `aces`, `standard`) was silently switched off whenever the post-process pipeline was on. It now applies, so scenes look darker and less washed out than before.
 - A `Background` sky keeps its authored colour under the post-process pipeline instead of being gamma encoded twice.
+- Seven departures from ISO/IEC 19775-1, found by drawing two files that mean the same scene and comparing the pictures (hardening section 20, `tests/e2e/laws.spec.ts`):
+  - `Transform`: a scale along tilted axes (`scaleOrientation`) lost its shear and came out as a plain, wrong scale (10.4.4).
+  - `LOD` was skipped, with everything in it. Its level now follows the distance to its center (23.4.3).
+  - `TriangleStripSet` drew nothing (11.4.13).
+  - `TextureTransform`: `translation` and `center` did nothing, and the factors acted in another order than the standard gives (18.4.8).
+  - `IndexedFaceSet`: `colorIndex` and `normalIndex` were ignored with one colour or normal per face (13.3.6).
+  - `Cylinder` ignored `top`, `bottom` and `side` (13.3.3).
+  - A lamp with `global` FALSE in a group without shapes lit the whole world (17.2.1).
+- A `UNIT` statement for angles is applied: rotations, fields of view and other angles are read in the declared unit (4.3.6). Other units are still only reported.
 
 ### Added
 - `Inline` (`.x3d` and `.glb` / `.gltf`), `Sound` and `AudioClip` (x3d.loom Babylon bridge).

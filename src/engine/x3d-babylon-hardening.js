@@ -34,6 +34,15 @@
 // 19. Background and TextureBackground spheres hid the far world: the core draws them 900 m across (the cube faces at
 //     500 m) around the camera, with depth writes, so anything past 900 m (a plateau of pyramids, a city, a terrain
 //     tile) vanished behind the sky. They are now scaled each frame to just inside the camera's far plane.
+// 20. Found by "proved equal, drawn differently" (two files that mean the same scene, drawn by this engine, compared):
+//     a. Transform: a scale along tilted axes (scaleOrientation) or under a center lost its shear. It is kept as a matrix now.
+//     b. LOD was skipped, with everything in it. Its level is now chosen each frame from the distance to its center.
+//     c. TriangleStripSet drew nothing.
+//     d. TextureTransform: translation and center did nothing (they sat in the row of the matrix that Babylon multiplies by
+//        zero for a 2D coordinate), and the factors stood in another order than 18.4.8 gives.
+//     e. Cylinder ignored top, bottom and side.
+//     f. A lamp with global FALSE in a group without shapes lit the whole world: an empty includedOnlyMeshes means "all".
+// 21. UNIT statements for angles, which the reader reported and did not apply.
 
 (function (G) {
   const B = G.BABYLON;
@@ -898,5 +907,151 @@ void main(void) { gl_FragColor = vec4(0.62, 0.66, 0.74, 0.55); }`;
       return r;
     };
     BR.bg.make.__x3d = true;
+  }
+  // ---------------------------------------------------------------------------
+  // 20. Laws of the standard that this engine broke (see the header)
+  // ---------------------------------------------------------------------------
+  {
+    const P = Body.prototype, M = B.Matrix;
+
+    // a. A TransformNode holds position, rotation and scale. Everything else (shear) goes into its pivot matrix, which
+    //    Babylon applies first and as it is.
+    const applyTransform = P.applyTransform;
+    P.applyTransform = function (n, tn) {
+      const f = n.f, S = f.scale, c = f.center, sr = f.scaleOrientation, even = S[0] === S[1] && S[1] === S[2];
+      if (even || !sr[3]) { if (tn._x3dShear) { tn.setPivotMatrix(M.Identity(), false); tn._x3dShear = false; } }
+      if (!sr[3] && !c[0] && !c[1] && !c[2]) return applyTransform.call(this, n, tn);
+      const move = (v, k) => M.Translation(k * v[0], k * v[1], k * v[2]);
+      const turn = (r, k) => { const m = new M(); new B.Quaternion(...R.quat.fromAxisAngle(r, k * r[3])).toRotationMatrix(m); return m; };
+      if (even || !sr[3]) {   // no shear: T C R S -C is a position, a rotation and a scale
+        const q = new B.Quaternion(...R.quat.fromAxisAngle(f.rotation, f.rotation[3])), rm = new M(); q.toRotationMatrix(rm);
+        const o = B.Vector3.TransformCoordinates(new B.Vector3(-c[0] * S[0], -c[1] * S[1], -c[2] * S[2]), rm);
+        tn.position.set(f.translation[0] + c[0] + o.x, f.translation[1] + c[1] + o.y, f.translation[2] + c[2] + o.z);
+        tn.rotationQuaternion = q; tn.scaling.set(S[0], S[1], S[2]);
+        return;
+      }
+      let m = M.Identity();   // row vectors: the factor next to the point comes first
+      for (const x of [move(c, -1), turn(sr, -1), M.Scaling(S[0], S[1], S[2]), turn(sr, 1), turn(f.rotation, 1), move(c, 1), move(f.translation, 1)]) m = m.multiply(x);
+      tn.position.set(0, 0, 0); tn.rotationQuaternion = B.Quaternion.Identity(); tn.scaling.set(1, 1, 1);
+      tn.setPivotMatrix(m, false); tn._x3dShear = true;
+    };
+
+    // b. LOD (23.4.3): the level is the number of ranges that the eye is beyond, the last child for every level past the end.
+    const chooseLevels = (body) => {
+      const cam = body.scene && body.scene.activeCamera; if (!cam) return;
+      for (const r of body._lods) {
+        if (r.tn.isDisposed()) { body._lods.delete(r); continue; }
+        const f = r.node.f, eye = B.Vector3.TransformCoordinates(cam.globalPosition, M.Invert(r.tn.computeWorldMatrix(true)));
+        const d = Math.hypot(eye.x - f.center[0], eye.y - f.center[1], eye.z - f.center[2]);
+        let level = 0; while (level < f.range.length && d >= f.range[level]) level++;
+        level = Math.min(level, r.kids.length - 1);
+        if (level === r.level && r.kids.length === r.shown) continue;
+        r.level = level; r.shown = r.kids.length;
+        r.kids.forEach((k, i) => { if (k && k.tn) k.tn.setEnabled(i === level && !(k.node && k.node.f.visible === false)); });
+      }
+    };
+    const build = P.build;
+    P.build = function (n, parent, chain) {
+      if (!n || n.type !== 'LOD') return build.call(this, n, parent, chain);
+      const r = this.buildGroup(n, parent, chain); r.level = -1;
+      if (!this._lods) { this._lods = new Set(); this.scene.onBeforeRenderObservable.add(() => chooseLevels(this)); }
+      this._lods.add(r);
+      if (this.recs) { const l = this.recs.get(n.id) || []; if (!l.includes(r)) l.push(r); this.recs.set(n.id, l); }
+      return r;
+    };
+
+    // c. TriangleStripSet: triangle k of a strip is (k, k+1, k+2), every odd one with its first two swapped.
+    const strips = (g) => {
+      const tri = [], faceOf = []; let s0 = 0;
+      for (const n of g.f.stripCount || []) { for (let k = 0; k + 2 < n; k++) { const a = s0 + k; if (k % 2) tri.push(a + 1, a, a + 2); else tri.push(a, a + 1, a + 2); faceOf.push(faceOf.length); } s0 += n; }
+      return BR.compose(g, tri, faceOf);
+    };
+    // e. A Cylinder with a part left out: the same 48 sides as the full one.
+    const openCylinder = (g) => {
+      const f = g.f, r = f.radius, h = f.height / 2, pos = [], nrm = [], uv = [], idx = [], N = 48, at = (i) => { const a = (2 * Math.PI * i) / N; return [-Math.sin(a), -Math.cos(a)]; };
+      if (f.side !== false) for (let i = 0; i <= N; i++) { const [x, z] = at(i); pos.push(x * r, -h, z * r, x * r, h, z * r); nrm.push(x, 0, z, x, 0, z); uv.push(i / N, 0, i / N, 1); if (i < N) { const a = 2 * i; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+      for (const [on, y] of [[f.top, 1], [f.bottom, -1]]) {
+        if (on === false) continue;
+        const b = pos.length / 3;
+        for (let i = 0; i < N; i++) { const [x, z] = at(i); pos.push(x * r, y * h, z * r); nrm.push(0, y, 0); uv.push(0.5 + x / 2, 0.5 - (y * z) / 2); if (i > 1) idx.push(...(y > 0 ? [b, b + i - 1, b + i] : [b, b + i, b + i - 1])); }
+      }
+      return { pos: Float32Array.from(pos), nrm: Float32Array.from(nrm), uv: Float32Array.from(uv), idx: Uint32Array.from(idx), col: null };
+    };
+    const isOpen = (g) => g.type === 'Cylinder' && (g.f.top === false || g.f.bottom === false || g.f.side === false);
+    const own = (g) => (g.type === 'TriangleStripSet' ? strips : isOpen(g) ? openCylinder : null);
+    const geometryData = P.geometryData;
+    P.geometryData = function (g) {
+      const src = g.__law; if (!src) return geometryData.call(this, g);
+      const f = src.f, ver = [src, f.coord, f.normal, f.color, f.texCoord].map((x) => (x ? x.version || 0 : -1)).join('.');
+      const hit = this.geoCache.get(src.id); if (hit && hit.ver === ver) return hit;
+      const out = Object.assign({ ver }, own(src)(src)); this.geoCache.set(src.id, out); return out;
+    };
+    const makeMesh = P.makeMesh;
+    P.makeMesh = function (shape, g, spec, pass) {
+      if (g.__law || !own(g)) return makeMesh.call(this, shape, g, spec, pass);
+      if (isOpen(g) && g.f.top === false && g.f.bottom === false && g.f.side === false) return null;
+      return makeMesh.call(this, shape, Object.create(g, { type: { value: 'IndexedTriangleSet' }, __law: { value: g } }), spec, pass);
+    };
+
+    // d. Tc' = -C S R C T Tc (18.4.8). Babylon reads a 2D coordinate as (s, t, 1, 0), so the shift belongs in the third row.
+    const makeMaterial = P.makeMaterial;
+    P.makeMaterial = function (shape, g, spec, mesh) {
+      const m = makeMaterial.call(this, shape, g, spec, mesh), a = shape.f.appearance, tt = a && a.f.textureTransform, tn = a && a.f.texture;
+      if (tt && tt.type === 'TextureTransform' && tn && tn.type !== 'MultiTexture' && m && m.diffuseTexture) {
+        const f = tt.f, c = f.center || [0, 0], s = f.scale || [1, 1], t = f.translation || [0, 0], co = Math.cos(f.rotation || 0), si = Math.sin(f.rotation || 0), x = t[0] + c[0], y = t[1] + c[1];
+        const w = M.FromArray([s[0] * co, s[1] * si, 0, 0, -s[0] * si, s[1] * co, 0, 0, s[0] * (co * x - si * y) - c[0], s[1] * (si * x + co * y) - c[1], 1, 0, 0, 0, 0, 1]);
+        m.diffuseTexture.getTextureMatrix = () => w;
+      }
+      return m;
+    };
+
+    // f. An empty list lights everything, so a lamp with nothing in its group gets a list with one mesh that nobody draws.
+    if (BR.light && BR.light.scope && !BR.light.scope.__x3d) {
+      const scope = BR.light.scope;
+      BR.light.scope = function (body) {
+        scope.apply(this, arguments);
+        for (const l of body._x3dLights || []) {
+          if (l.node.f.global !== false || l.includedOnlyMeshes.length) continue;
+          if (!body._nobody || body._nobody.isDisposed()) { body._nobody = new B.Mesh('nobody', body.scene); body._nobody.setEnabled(false); body._nobody.isPickable = false; }
+          l.includedOnlyMeshes = [body._nobody];
+        }
+      };
+      BR.light.scope.__x3d = true;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 21. UNIT category='angle' (19775-1 4.3.6): the file is read with its angles in radians
+  // ---------------------------------------------------------------------------
+  {
+    const ANGLES = new Set(['creaseAngle', 'beamWidth', 'cutOffAngle', 'startAngle', 'endAngle', 'minAngle', 'maxAngle', 'axis1Angle', 'axis2Angle', 'axis3Angle', 'diskAngle', 'skyAngle', 'groundAngle', 'coneInnerAngle', 'coneOuterAngle']);
+    const kind = (node, field) => {   // 'all' numbers are angles, every 'fourth' one is, or none
+      const d = R.DEFS[node] && R.DEFS[node][field], t = d && d[0];
+      if (t === 'SFRotation' || t === 'MFRotation') return 'fourth';
+      if (ANGLES.has(field) || (field === 'fieldOfView' && !/^Ortho|^TextureProjectorParallel$/.test(node)) || (field === 'rotation' && node === 'TextureTransform')
+        || (field === 'offset' && node === 'CylinderSensor') || (field === 'angle' && node === 'ConeEmitter')) return 'all';
+      return null;
+    };
+    const toRadians = (text) => {
+      if (typeof text !== 'string' || !/<unit\b/.test(text)) return text;
+      const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.getElementsByTagName('parsererror').length) return text;
+      const unit = [...doc.getElementsByTagName('unit')].find((u) => u.getAttribute('category') === 'angle'), k = unit ? Number(unit.getAttribute('conversionFactor')) : 1;
+      if (!(k > 0) || k === 1) return text;
+      const scale = (e, name, how) => {
+        const v = e.getAttribute(name); if (!how || !v || !v.trim()) return;
+        e.setAttribute(name, v.trim().split(/[\s,]+/).map((x, i) => (how === 'all' || i % 4 === 3 ? String(Number(x) * k) : x)).join(' '));
+      };
+      const rotations = new Set();   // "prototype field" pairs that hold rotations
+      for (const p of doc.querySelectorAll('ProtoDeclare > ProtoInterface > field, ExternProtoDeclare > field')) {
+        if (!/^[SM]FRotation$/.test(p.getAttribute('type'))) continue;
+        const proto = p.closest('ProtoDeclare, ExternProtoDeclare'); rotations.add(proto.getAttribute('name') + ' ' + p.getAttribute('name')); scale(p, 'value', 'fourth');
+      }
+      for (const v of doc.getElementsByTagName('fieldValue')) if (v.parentElement && rotations.has(v.parentElement.getAttribute('name') + ' ' + v.getAttribute('name'))) scale(v, 'value', 'fourth');
+      for (const e of doc.getElementsByTagName('*')) if (R.DEFS[e.nodeName]) for (const a of [...e.attributes]) scale(e, a.name, kind(e.nodeName, a.name));
+      unit.setAttribute('conversionFactor', '1');
+      return new XMLSerializer().serializeToString(doc);
+    };
+    const parse = R.parseX3D;
+    R.parseX3D = Object.assign(function (text) { return parse.call(this, toRadians(text)); }, parse);
   }
 })(typeof window !== 'undefined' ? window : globalThis);

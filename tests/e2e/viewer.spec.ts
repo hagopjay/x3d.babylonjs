@@ -39,7 +39,7 @@ test('every built-in sample draws without page errors', async ({ page }) => {
   for (const id of ids) {
     await page.selectOption('select[aria-label="Sample Scene Switcher"]', id);
     await page.waitForTimeout(1500);
-    expect(await contrast(page), id).toBeGreaterThan(60);
+    await expect.poll(() => contrast(page), { message: id }).toBeGreaterThan(60);
   }
   // replaced worlds are released: their event graphs do not pile up
   expect(await page.evaluate(() => (window as any).__bridge.worlds.length)).toBeLessThanOrEqual(2);
@@ -61,7 +61,7 @@ test('opens .x3d, .x3dz, X3D JSON and a .zip with a texture', async ({ page }) =
   await openBytes(page, 'pack.zip', zipSync({ 'pack/scenes/main.x3d': strToU8(scene), 'pack/tex/checker.png': png }));
   await expect(page.locator('.scene-title-pill')).toContainText('Zip Box');
   await page.waitForTimeout(1000);
-  expect(await contrast(page)).toBeGreaterThan(30);
+  await expect.poll(() => contrast(page)).toBeGreaterThan(30);
   expect(errors).toEqual([]);
 });
 
@@ -114,7 +114,7 @@ test('exports GLB, glTF, USDZ, 3MF, OBJ, STL, X3D JSON and a PNG, and the GLB re
   await openBytes(page, 'studio.glb', glb!);
   await expect(page.locator('.toast')).toContainText('GLB');
   await page.waitForTimeout(1200);
-  expect(await contrast(page)).toBeGreaterThan(40);
+  await expect.poll(() => contrast(page)).toBeGreaterThan(40);
   expect(errors).toEqual([]);
 });
 
@@ -133,7 +133,7 @@ test('Node Zoo opens scenes and survives a lost WebGL context (Babylon restores 
   });
   await page.waitForTimeout(3000);
   await expect(page.locator('.scene-title-pill')).toContainText('Extrusion');
-  expect(await contrast(page)).toBeGreaterThan(30);
+  await expect.poll(() => contrast(page)).toBeGreaterThan(30);
 });
 
 test('a scene that throws every frame keeps the viewer alive', async ({ page }) => {
@@ -171,7 +171,7 @@ test('Babylon tools: Inspector opens and closes, the profiler reports, the backe
   await page.evaluate(() => (window as any).__x3dStudio.switchBackend('webgl2'));
   await expect(page.locator('.scene-title-pill')).toContainText('Test Box');
   await page.waitForTimeout(800);
-  expect(await contrast(page)).toBeGreaterThan(60);
+  await expect.poll(() => contrast(page)).toBeGreaterThan(60);
   expect(errors).toEqual([]);
 });
 
