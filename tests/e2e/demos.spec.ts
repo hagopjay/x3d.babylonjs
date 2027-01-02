@@ -14,7 +14,7 @@ async function boot(page: Page, errors: string[], query: string) {
 const demoReady = (page: Page, id: string) => page.waitForFunction((i) => {
   const S = (window as any).__x3dStudio, st = S?.demo?.getState?.();
   return st?.def?.id === i && !st.busy && S.runtime.body.stats.frames > 2;
-}, id, { timeout: 120_000 });
+}, id, { timeout: 300_000 });
 
 /** brightness spread of a small render-target picture of the scene */
 const spread = (page: Page) => page.evaluate(async () => {
@@ -40,7 +40,7 @@ const CASES: Array<[string, string, string[]]> = [
 
 for (const [id, q, names] of CASES) {
   test(`demo ${id}: builds, layers, draws on WebGL2`, async ({ page }) => {
-    test.setTimeout(4 * 60_000);
+    test.setTimeout(10 * 60_000);   // software rendering on a GitHub runner is several times slower than a desktop
     const errors: string[] = [];
     await boot(page, errors, `?demo=${id}${q}`);
     await demoReady(page, id);
@@ -59,7 +59,7 @@ for (const [id, q, names] of CASES) {
 }
 
 test('demo controls reach the live layers; leaving a demo restores the look', async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+  test.setTimeout(10 * 60_000);   // software rendering on a GitHub runner is several times slower than a desktop
   const errors: string[] = [];
   await boot(page, errors, '?sample=first-light');
   const look0 = await page.evaluate(() => JSON.stringify((window as any).__x3dStudio.runtime.acc ?? null));
