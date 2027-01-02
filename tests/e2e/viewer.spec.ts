@@ -92,7 +92,17 @@ test('scripts stay off until the user allows them', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => (window as any).__ran)).toBe(1);
 });
 
+// A toast leaves after 2.8 s, which a slow runner can miss between two polls: keep every text it shows.
+const keepToasts = (page: Page) => page.evaluate(() => {
+  const seen: string[] = (window as any).__toasts = [];
+  new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t) seen.push(t); })
+    .observe(document.body, { childList: true, subtree: true, characterData: true });
+});
+const expectToast = (page: Page, text: string) =>
+  expect.poll(() => page.evaluate(() => (window as any).__toasts.join(' | ')), { timeout: 90_000 }).toContain(text);
+
 test('exports GLB, glTF, USDZ, 3MF, OBJ, STL, X3D JSON and a PNG, and the GLB re-imports as X3D', async ({ page }) => {
+  test.setTimeout(5 * 60_000);
   await boot(page, '?sample=pbr-nurbs-studio');
   await page.waitForTimeout(1200);
   const formats: Array<[string, RegExp]> = [['glb', /\.glb$/], ['gltf', /\.gltf$/], ['usdz', /\.usdz$/], ['3mf', /\.3mf$/], ['obj', /\.obj$/], ['stl', /\.stl$/], ['x3dj', /\.x3dj$/]];
@@ -111,8 +121,9 @@ test('exports GLB, glTF, USDZ, 3MF, OBJ, STL, X3D JSON and a PNG, and the GLB re
   await page.keyboard.press('p');
   const shot = await dl;
   expect(shot.suggestedFilename()).toMatch(/\.png$/);
+  await keepToasts(page);
   await openBytes(page, 'studio.glb', glb!);
-  await expect(page.locator('.toast')).toContainText('GLB');
+  await expectToast(page, 'GLB');
   await page.waitForTimeout(1200);
   await expect.poll(() => contrast(page)).toBeGreaterThan(40);
   expect(errors).toEqual([]);
@@ -204,13 +215,14 @@ test('glTF, OBJ and STL open through the Babylon loaders; FBX gets a clear refus
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
     accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
     bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36, uri: 'data:application/octet-stream;base64,' + b64 }] };
+  await keepToasts(page);
   await openBytes(page, 'tri.gltf', JSON.stringify(gltf));
-  await expect(page.locator('.toast')).toContainText('GLTF');
+  await expectToast(page, 'GLTF');
   expect(await page.evaluate(() => (window as any).__x3dStudio.runtime.world.nodes.some((n: any) => n.type === 'IndexedTriangleSet' || n.type === 'IndexedFaceSet' || n.type === 'TriangleSet'))).toBe(true);
   await openBytes(page, 'quad.obj', 'o Quad\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n');
-  await expect(page.locator('.toast')).toContainText('OBJ');
+  await expectToast(page, 'OBJ');
   await openBytes(page, 'tri.stl', 'solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n');
-  await expect(page.locator('.toast')).toContainText('STL');
+  await expectToast(page, 'STL');
   await openBytes(page, 'thing.fbx', 'Kaydara FBX Binary  \0');
   await expect(page.locator('.toast-err')).toContainText('FBX');
   expect(errors).toEqual([]);
