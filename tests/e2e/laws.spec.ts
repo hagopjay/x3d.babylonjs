@@ -55,18 +55,20 @@ const scene = (body: string, head = '') => `<X3D profile="Full" version="4.0">${
 /** The middle of the canvas, as the page shows it. */
 async function draw(page: Page, body: string, head?: string) {
   await page.evaluate((xml) => (window as any).__x3dStudio.runtime.open({ name: 'pair.x3d', xml }), scene(body, head));
+  const frames = () => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames);
+  const f0 = await frames();
+  await expect.poll(frames).toBeGreaterThan(f0 + 2);   // a slow machine may not have drawn the new scene in a fixed time
   await page.waitForTimeout(400);
   const c = (await page.locator('.canvas-host canvas').first().boundingBox())!, side = Math.min(c.width, c.height) * 0.6;
   const png = await page.screenshot({ clip: { x: c.x + (c.width - side) / 2, y: c.y + (c.height - side) / 2, width: side, height: side } });
   return png.toString('base64');
 }
 
-test('two files that mean the same scene are drawn the same', async ({ page }) => {
-  test.setTimeout(240_000);
-  await page.goto('./');
-  await page.waitForFunction(() => !!(window as any).__x3dStudio?.runtime?.body);
-  const broken: string[] = [];
-  for (const p of PAIRS) {
+// One test for each law, so that a slow machine gets a full time limit for each pair and a failure names its law.
+for (const p of PAIRS) {
+  test(`two files that mean the same scene are drawn the same: ${p.law} (${p.clause})`, async ({ page }) => {
+    await page.goto('./');
+    await page.waitForFunction(() => !!(window as any).__x3dStudio?.runtime?.body);
     const [a, b] = [await draw(page, p.a), await draw(page, p.b, p.head)];
     const r = await page.evaluate(async (two) => {
       const [A, B] = await Promise.all(two.map(async (s) => {
@@ -90,7 +92,7 @@ test('two files that mean the same scene are drawn the same', async ({ page }) =
       let lit = 0; for (let i = 0; i < A.data.length; i += 4) if (A.data[i] + A.data[i + 1] + A.data[i + 2] > 90) lit++;
       return { off: lone(A, B) + lone(B, A), lit };
     }, [a, b]);
-    if (r.off >= 40 || r.lit < 400) broken.push(`${p.law} (${p.clause}): ${r.off} pixels differ, ${r.lit} pixels show something`);
-  }
-  expect(broken).toEqual([]);
-});
+    expect(r.lit, 'pixels that show something').toBeGreaterThanOrEqual(400);
+    expect(r.off, 'pixels that differ').toBeLessThan(40);
+  });
+}

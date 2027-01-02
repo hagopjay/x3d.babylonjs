@@ -5,9 +5,9 @@ import { defineConfig } from '@playwright/test';
 // CHROME_PATH points at a local Chrome when Playwright's own browser is not installed.
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 120_000,
-  expect: { timeout: 20_000 },
-  fullyParallel: false,
+  timeout: 300_000,          // GitHub's runners draw about two frames a second
+  expect: { timeout: 60_000 },
+  fullyParallel: true,      // lets --shard split a file's tests; workers stays 1
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

@@ -1,14 +1,20 @@
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test as base, type Page } from '@playwright/test';
 
 // The WebGPU backend in headless Chrome. SwiftShader offers a WebGPU adapter with these flags, but presenting a WebGPU
 // canvas headless crashes the page, so the canvas context is stubbed the way x3d.loom's fixture runner does it: WebGPU
 // draws into an offscreen texture of the canvas's size. The page shows nothing; pictures are read through a render
 // target screenshot (BABYLON.Tools.CreateScreenshotUsingRenderTargetAsync), which goes through the real WebGPU pipeline.
-test.use({
-  viewport: { width: 480, height: 360 },          // SwiftShader rasterises on the CPU: keep the frame small
-  launchOptions: {
-    executablePath: process.env.CHROME_PATH || undefined,
-    args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'],
+// Each test gets its own browser: SwiftShader's WebGPU adapter request can hang for a second page in the same browser,
+// and the studio then starts on WebGL2, as it should for a user.
+const test = base.extend({
+  page: async ({ baseURL }, use) => {
+    const browser = await chromium.launch({
+      executablePath: process.env.CHROME_PATH || undefined,
+      args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'],
+    });
+    // SwiftShader rasterises on the CPU: keep the frame small
+    await use(await browser.newPage({ baseURL, viewport: { width: 480, height: 360 } }));
+    await browser.close();
   },
 });
 
@@ -56,7 +62,7 @@ const picture = (page: Page) => page.evaluate(async () => {
 });
 
 test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, switches to WebGL2 and back', async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+  test.setTimeout(10 * 60_000);
   const errors: string[] = [];
   await boot(page, errors, '?sample=first-light');
   await page.waitForTimeout(3000);
@@ -80,8 +86,7 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
   await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames), { timeout: 30_000 }).toBeGreaterThan(f1 + 2);
   expect(await page.title()).toBe(title0);
 
-  // the same page goes on to the WGSL-only nodes: SwiftShader's WebGPU adapter request can hang for a second page in the
-  // same browser, which is what the start deadline below the studio's init is for, so the WebGPU checks share one boot
+  // the same page goes on to the WGSL-only nodes, which saves a start
   // each scene's WGSL materials must compile and frames must come without errors; then its pixels are checked
   // Volumes are left out here: SwiftShader's WebGPU runs one ray-marched frame for minutes and stalls the page. They are
   // covered on WebGPU by x3d.loom's fixture lane (VolumeData, IsoSurfaceVolumeData, SegmentedVolumeData specs pass) and on
@@ -119,7 +124,7 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
 });
 
 test('WebGPU backend: the three demos build and draw', async ({ page }) => {
-  test.setTimeout(5 * 60_000);
+  test.setTimeout(10 * 60_000);
   const errors: string[] = [];
   await boot(page, errors, '?sample=first-light');
   expect(await page.evaluate(() => (window as any).__x3dStudio.runtime.body.backendKind)).toBe('WebGPU');

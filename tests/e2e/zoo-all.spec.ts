@@ -6,8 +6,10 @@ import { expect, test } from '@playwright/test';
 // for the hardening layer over 200 scenes. Scenes with Script nodes are opened untrusted, as a visitor would.
 const zoo = JSON.parse(fs.readFileSync(path.resolve('public/zoo/index.json'), 'utf8')).entries as Array<{ file: string; title: string }>;
 
-test('every Node Zoo scene opens without page errors, failed loads or frame errors', async ({ page }) => {
-  test.setTimeout(15 * 60_000);
+// In parts, so that a slow machine gets a full time limit for each.
+const PART = 30;
+for (let at = 0; at < zoo.length; at += PART) test(`Node Zoo scenes ${at + 1} to ${Math.min(at + PART, zoo.length)} open without page errors, failed loads or frame errors`, async ({ page }) => {
+  test.setTimeout(10 * 60_000);
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   // failed loads (a shader Babylon tried to fetch as "<name>.fx", a missing texture) and Babylon's own logged errors,
@@ -20,7 +22,7 @@ test('every Node Zoo scene opens without page errors, failed loads or frame erro
   await page.goto('./');
   await page.waitForFunction(() => !!(window as any).__x3dStudio?.runtime?.body);
   const bad: string[] = [];
-  for (const e of zoo) {
+  for (const e of zoo.slice(at, at + PART)) {
     current = e.file;
     const r = await page.evaluate(async (file) => {
       const rt = (window as any).__x3dStudio.runtime;
