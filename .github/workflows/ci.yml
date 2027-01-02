@@ -17,13 +17,33 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: SINGLE=1 npx vite build && node tools/finish-single.mjs
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: x3d-babylonjs-${{ github.sha }}
-          path: |
-            dist-single/x3d-babylonjs.html
-            playwright-report/
+          path: dist-single/x3d-babylonjs.html
+          retention-days: 14
+  # The browser tests draw in software, about 40 minutes on one runner, so four runners share them.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --shard=${{ matrix.shard }}/4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: playwright-report/
           retention-days: 14

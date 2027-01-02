@@ -1,14 +1,20 @@
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test as base, type Page } from '@playwright/test';
 
 // The WebGPU backend in headless Chrome. SwiftShader offers a WebGPU adapter with these flags, but presenting a WebGPU
 // canvas headless crashes the page, so the canvas context is stubbed the way x3d.loom's fixture runner does it: WebGPU
 // draws into an offscreen texture of the canvas's size. The page shows nothing; pictures are read through a render
 // target screenshot (BABYLON.Tools.CreateScreenshotUsingRenderTargetAsync), which goes through the real WebGPU pipeline.
-test.use({
-  viewport: { width: 480, height: 360 },          // SwiftShader rasterises on the CPU: keep the frame small
-  launchOptions: {
-    executablePath: process.env.CHROME_PATH || undefined,
-    args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'],
+// Each test gets its own browser: SwiftShader's WebGPU adapter request can hang for a second page in the same browser,
+// and the studio then starts on WebGL2, as it should for a user.
+const test = base.extend({
+  page: async ({ baseURL }, use) => {
+    const browser = await chromium.launch({
+      executablePath: process.env.CHROME_PATH || undefined,
+      args: ['--enable-unsafe-webgpu', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--use-webgpu-adapter=swiftshader'],
+    });
+    // SwiftShader rasterises on the CPU: keep the frame small
+    await use(await browser.newPage({ baseURL, viewport: { width: 480, height: 360 } }));
+    await browser.close();
   },
 });
 
@@ -45,7 +51,7 @@ const picture = (page: Page) => page.evaluate(async () => {
   // a render-target screenshot taken while the scene is still settling can wait a long time on SwiftShader: bound it
   const url = await Promise.race([
     B.Tools.CreateScreenshotUsingRenderTargetAsync(b.engine, b.scene.activeCamera, { width: 96, height: 72 }) as Promise<string>,
-    new Promise<string>((r) => setTimeout(() => r(''), 60_000)),
+    new Promise<string>((r) => setTimeout(() => r(''), 240_000)),
   ]);
   if (!url) return { spread: -1 };
   const im = new Image(); im.src = url; await im.decode();
@@ -56,7 +62,7 @@ const picture = (page: Page) => page.evaluate(async () => {
 });
 
 test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, switches to WebGL2 and back', async ({ page }) => {
-  test.setTimeout(4 * 60_000);
+  test.setTimeout(15 * 60_000);
   const errors: string[] = [];
   await boot(page, errors, '?sample=first-light');
   await page.waitForTimeout(3000);
@@ -73,15 +79,14 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
   // a live switch to WebGL2 and back keeps the scene (it once threw from Babylon's spherical-polynomial getter, §18)
   const title0 = await page.title();
   await page.evaluate(() => (window as any).__x3dStudio.switchBackend('webgl2'));
-  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body?.backendKind), { timeout: 60_000 }).toBe('WebGL2');
+  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body?.backendKind), { timeout: 180_000 }).toBe('WebGL2');
   await page.evaluate(() => (window as any).__x3dStudio.switchBackend('webgpu'));
-  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body?.backendKind), { timeout: 60_000 }).toBe('WebGPU');
+  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body?.backendKind), { timeout: 180_000 }).toBe('WebGPU');
   const f1 = await page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames);
-  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames), { timeout: 30_000 }).toBeGreaterThan(f1 + 2);
+  await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames), { timeout: 120_000 }).toBeGreaterThan(f1 + 2);
   expect(await page.title()).toBe(title0);
 
-  // the same page goes on to the WGSL-only nodes: SwiftShader's WebGPU adapter request can hang for a second page in the
-  // same browser, which is what the start deadline below the studio's init is for, so the WebGPU checks share one boot
+  // the same page goes on to the WGSL-only nodes, which saves a start
   // each scene's WGSL materials must compile and frames must come without errors; then its pixels are checked
   // Volumes are left out here: SwiftShader's WebGPU runs one ray-marched frame for minutes and stalls the page. They are
   // covered on WebGPU by x3d.loom's fixture lane (VolumeData, IsoSurfaceVolumeData, SegmentedVolumeData specs pass) and on
@@ -103,7 +108,7 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
       // no isReady() calls from here: asking a ShaderMaterial for another defines variant swaps its one effect, and the
       // next render target waits on that variant
       return b.stats.frames - (window as any).__t.f0 >= 2 && shaders.length > 0;
-    }), { message: f + ': its WGSL materials are made and frames come', timeout: 120_000, intervals: [500, 1000, 2000] }).toBe(true);
+    }), { message: f + ': its WGSL materials are made and frames come', timeout: 240_000, intervals: [500, 1000, 2000] }).toBe(true);
     await page.waitForTimeout(3000);              // let textures and the first frames settle before reading pixels
     const fe = await page.evaluate(() => ((window as any).__x3dStudio.runtime.body._frameErrors || 0) - (window as any).__t.fe0);
     expect(fe, f).toBe(0);
@@ -119,7 +124,7 @@ test('WebGPU backend: starts on WebGPU, draws First Light and WGSL-only nodes, s
 });
 
 test('WebGPU backend: the three demos build and draw', async ({ page }) => {
-  test.setTimeout(5 * 60_000);
+  test.setTimeout(15 * 60_000);
   const errors: string[] = [];
   await boot(page, errors, '?sample=first-light');
   expect(await page.evaluate(() => (window as any).__x3dStudio.runtime.body.backendKind)).toBe('WebGPU');
@@ -132,7 +137,7 @@ test('WebGPU backend: the three demos build and draw', async ({ page }) => {
       await S.openDemo(i, o);
       (window as any).__t.f0 = S.runtime.body.stats.frames;
     }, [id, over] as const);
-    await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames - (window as any).__t.f0), { message: id + ' draws frames on WebGPU', timeout: 150_000 }).toBeGreaterThan(2);
+    await expect.poll(() => page.evaluate(() => (window as any).__x3dStudio.runtime.body.stats.frames - (window as any).__t.f0), { message: id + ' draws frames on WebGPU', timeout: 240_000 }).toBeGreaterThan(2);
     const d = await page.evaluate(() => {
       const S = (window as any).__x3dStudio, b = S.runtime.body, st = S.demo.getState();
       return { id: st.def?.id, error: st.error, fe: (b._frameErrors || 0) - (window as any).__t.fe0, layers: b.scene.meshes.filter((m: any) => m.metadata?.demo).length };
